@@ -74,7 +74,14 @@ class ApiConfig {
     final env = _configuredEnv.toLowerCase();
     if (env == 'prod' || env == 'production') return true;
     final configured = _configuredBaseUrl.trim().toLowerCase();
-    return configured.contains('onrender.com');
+    if (configured.contains('onrender.com')) return true;
+    if (kIsWeb) {
+      final host = Uri.base.host.toLowerCase();
+      if (host.isNotEmpty && host != 'localhost' && host != '127.0.0.1') {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Base API URL, supplied at build/run time or resolved dynamically.
@@ -115,6 +122,9 @@ class ApiConfig {
 
   /// Timeout for HTTP requests
   static const Duration timeoutDuration = Duration(seconds: 8);
+
+  /// Timeout for Production HTTP requests (accommodates cloud latency and cold starts)
+  static const Duration productionTimeoutDuration = Duration(seconds: 15);
 
   /// Enable graceful offline mock fallback if backend server is unreachable
   static bool isOfflineFallbackEnabled = false;

@@ -126,6 +126,19 @@ class ApiService {
           'Could not connect to the announcements service. Check the API URL and server, then retry.',
         );
       }
+      final isLocalhost = _baseUrl.contains('localhost') ||
+          _baseUrl.contains('127.0.0.1') ||
+          _baseUrl.contains('10.0.2.2');
+      if (isLocalhost && _baseUrl != ApiConfig.productionBaseUrl) {
+        try {
+          return await _tryRenderProductionFallback(
+            cleanEndpoint,
+            method: method,
+            body: body,
+            headers: reqHeaders,
+          );
+        } catch (_) {}
+      }
       // If offline fallback enabled and it's a GET or offline fallback is appropriate
       if (allowOfflineFallback) {
         return _handleOfflineFallback(
@@ -141,6 +154,19 @@ class ApiService {
         throw Exception(
           'The announcements service took too long to respond. Please retry.',
         );
+      }
+      final isLocalhost = _baseUrl.contains('localhost') ||
+          _baseUrl.contains('127.0.0.1') ||
+          _baseUrl.contains('10.0.2.2');
+      if (isLocalhost && _baseUrl != ApiConfig.productionBaseUrl) {
+        try {
+          return await _tryRenderProductionFallback(
+            cleanEndpoint,
+            method: method,
+            body: body,
+            headers: reqHeaders,
+          );
+        } catch (_) {}
       }
       if (allowOfflineFallback) {
         return _handleOfflineFallback(
@@ -162,6 +188,72 @@ class ApiService {
         );
       }
       rethrow;
+    }
+  }
+
+  /// Automatic fallback to Render production API when localhost backend is unavailable
+  Future<dynamic> _tryRenderProductionFallback(
+    String cleanEndpoint, {
+    required String method,
+    dynamic body,
+    required Map<String, String> headers,
+  }) async {
+    final prodUri = Uri.parse('${ApiConfig.productionBaseUrl}$cleanEndpoint');
+    http.Response response;
+    switch (method.toUpperCase()) {
+      case 'POST':
+        response = await _client
+            .post(prodUri, headers: headers, body: jsonEncode(body ?? {}))
+            .timeout(ApiConfig.productionTimeoutDuration);
+        break;
+      case 'PUT':
+        response = await _client
+            .put(prodUri, headers: headers, body: jsonEncode(body ?? {}))
+            .timeout(ApiConfig.productionTimeoutDuration);
+        break;
+      case 'DELETE':
+        response = await _client
+            .delete(prodUri, headers: headers)
+            .timeout(ApiConfig.productionTimeoutDuration);
+        break;
+      case 'GET':
+      default:
+        response = await _client
+            .get(prodUri, headers: headers)
+            .timeout(ApiConfig.productionTimeoutDuration);
+        break;
+    }
+
+    if (response.statusCode == 204) {
+      ApiConfig.useProduction();
+      return null;
+    }
+    dynamic responseData;
+    if (response.body.isNotEmpty) {
+      try {
+        responseData = jsonDecode(response.body);
+      } on FormatException {
+        responseData = null;
+      }
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (responseData is Map<String, dynamic> &&
+          responseData['success'] == false) {
+        throw Exception(responseData['message'] ?? 'Request failed');
+      }
+      // Localhost was unreachable, but Render production succeeded: adopt production
+      ApiConfig.useProduction();
+      return responseData;
+    } else {
+      final responseMessage = responseData is Map<String, dynamic>
+          ? responseData['message']?.toString()
+          : null;
+      throw Exception(
+        (responseMessage != null && responseMessage.isNotEmpty)
+            ? responseMessage
+            : 'Request failed with status ${response.statusCode}',
+      );
     }
   }
 

@@ -100,6 +100,33 @@ if ($adminAuthRaw) {
 # Direct Admin Login (/api/admin/login)
 Test-Api -Category "Auth" -Name "Direct Admin Login" -Method "POST" -Endpoint "/api/admin/login" -Body $adminLoginJson
 
+# Institute Registration (/api/auth/register/institute & /api/institutes/register)
+$uniqueId = [System.DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+$instRegisterJson = @{
+    instituteName = "Render Audit Campus $uniqueId"
+    instituteType = "University"
+    instituteEmail = "audit_$uniqueId@render-campus.edu"
+    adminName = "Audit Admin"
+    adminEmail = "admin_$uniqueId@render-campus.edu"
+    institutePassword = "SecureInstPass$uniqueId!"
+    adminPassword = "SecureAdminPass$uniqueId!"
+    phone = "+91 98765 43210"
+    address = "Render Cloud Campus"
+} | ConvertTo-Json
+
+Test-Api -Category "Auth" -Name "Register Institute" -Method "POST" -Endpoint "/api/auth/register/institute" -Body $instRegisterJson
+Test-Api -Category "Auth" -Name "Direct Register Institute" -Method "POST" -Endpoint "/api/institutes/register" -Body (@{
+    instituteName = "Direct Campus $uniqueId"
+    instituteType = "College"
+    instituteEmail = "direct_$uniqueId@render-campus.edu"
+    adminName = "Direct Admin"
+    adminEmail = "direct_admin_$uniqueId@render-campus.edu"
+    institutePassword = "SecureInstPass${uniqueId}B!"
+    adminPassword = "SecureAdminPass${uniqueId}B!"
+    phone = "+91 98765 43210"
+    address = "Render Direct Cloud Campus"
+} | ConvertTo-Json)
+
 # Institute Login (/api/auth/institute/login & /api/institutes/login)
 $instLoginJson = @{ instituteCode = "INST-2025"; password = "edlearn123" } | ConvertTo-Json
 $instAuthRaw = Test-Api -Category "Auth" -Name "Institute Login" -Method "POST" -Endpoint "/api/auth/institute/login" -Body $instLoginJson

@@ -49,8 +49,12 @@ public class CustomErrorController implements ErrorController {
                 "/api/assignments",
                 "/api/portal/exams",
                 "/api/auth/login",
+                "/api/auth/register/institute",
+                "/api/auth/register/student",
+                "/api/auth/register/teacher",
                 "/api/admin/login",
-                "/api/institutes/login"
+                "/api/institutes/login",
+                "/api/institutes/register"
         ));
 
         return ResponseEntity.status(statusCode).body(body);
