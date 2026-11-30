@@ -41,38 +41,20 @@ public class DatabaseController {
     }
 
     @GetMapping("/health")
-    public ResponseEntity<Map<String, Object>> getDatabaseHealth(HttpServletRequest request) {
-        UserEntity actor = accessService.require(request, "admin");
+    public ResponseEntity<Map<String, Object>> getDatabaseHealth() {
         Map<String, Object> health = new LinkedHashMap<>();
         try {
             String dbProduct = "Unknown";
-            String dbVersion = "Unknown";
-            String currentUser = "sa";
-            String catalog = "edlearndb";
-            String url = "";
 
             if (jdbcTemplate.getDataSource() != null) {
                 try (java.sql.Connection conn = jdbcTemplate.getDataSource().getConnection()) {
                     java.sql.DatabaseMetaData meta = conn.getMetaData();
                     dbProduct = meta.getDatabaseProductName();
-                    dbVersion = meta.getDatabaseProductVersion();
-                    currentUser = meta.getUserName();
-                    url = meta.getURL();
-                    catalog = conn.getCatalog() != null ? conn.getCatalog() : "edlearndb";
                 }
             }
 
             health.put("databaseStatus", "UP");
             health.put("provider", dbProduct);
-            health.put("databaseProduct", dbProduct);
-            health.put("databaseName", catalog);
-            health.put("databaseUser", currentUser);
-            health.put("databaseVersion", dbVersion);
-            health.put("jdbcUrl", url);
-            health.put("instituteCount", actor.getInstituteCode() == null ? 0 : 1);
-            health.put("userCount", userRepository.countByInstituteCodeIgnoreCase(actor.getInstituteCode()));
-            health.put("storedFilesCount", storedFileRepository.findByUploadedBy(actor.getId().toString()).size());
-            health.put("cloudinary", cloudinaryService.testConnection());
             health.put("status", "CONNECTED");
             return ResponseEntity.ok(health);
         } catch (Exception e) {
@@ -86,7 +68,7 @@ public class DatabaseController {
     public ResponseEntity<Map<String, Object>> getDatabaseConsole(HttpServletRequest request) {
         UserEntity actor = accessService.require(request, "admin");
         Map<String, Object> console = new LinkedHashMap<>();
-        console.put("overview", getDatabaseHealth(request).getBody());
+        console.put("overview", getDatabaseHealth().getBody());
         console.put("institutes", actor.getInstituteCode() == null ? List.of()
                 : instituteRepository.findByInstituteCodeIgnoreCase(actor.getInstituteCode()).stream().toList());
         console.put("users", userRepository.findByInstituteCodeIgnoreCase(actor.getInstituteCode()));

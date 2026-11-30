@@ -97,8 +97,7 @@ class ApiService {
         }
         return responseData;
       } else {
-        if (response.statusCode == 401 &&
-            cleanEndpoint.startsWith('/portal/')) {
+        if (response.statusCode == 401) {
           await StorageService.clearSession();
         }
         final responseMessage = responseData is Map<String, dynamic>
