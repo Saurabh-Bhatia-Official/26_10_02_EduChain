@@ -87,6 +87,28 @@ class ApiConfig {
   /// Base API URL, supplied at build/run time or resolved dynamically.
   /// Preserves existing localhost defaults while supporting production URL.
   static String get baseUrl {
+    if (kIsWeb && kReleaseMode) {
+      final runtime = _runtimeBaseUrl?.trim() ?? '';
+      final configured = _configuredBaseUrl.trim();
+      final candidate = runtime.isNotEmpty ? runtime : configured;
+      final uri = Uri.tryParse(candidate);
+      final host = uri?.host.toLowerCase() ?? '';
+      final isLocalHost = host == 'localhost' ||
+          host.endsWith('.localhost') ||
+          host == '127.0.0.1' ||
+          host == '::1' ||
+          host == '[::1]';
+
+      if (uri != null &&
+          uri.scheme == 'https' &&
+          host.isNotEmpty &&
+          !isLocalHost) {
+        return candidate.replaceFirst(RegExp(r'/+$'), '');
+      }
+
+      return productionBaseUrl;
+    }
+
     // 1. Runtime override takes highest precedence
     if (_runtimeBaseUrl != null && _runtimeBaseUrl!.isNotEmpty) {
       return _runtimeBaseUrl!;
