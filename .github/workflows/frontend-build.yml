@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: 'Publish GitHub Release with build assets (if pushed on main)'
+        description: 'Publish GitHub Release with build assets (if pushed on master)'
         required: false
         type: boolean
         default: true
@@ -32,6 +32,7 @@ jobs:
   # =========================================================================
   version:
     name: Determine Build Version
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version_step.outputs.version }}
@@ -487,11 +488,11 @@ jobs:
           retention-days: 14
 
   # =========================================================================
-  # 9. Release & Artifact Consolidation (Runs on push to main)
+  # 9. Release & Artifact Consolidation (Runs on push to master)
   # =========================================================================
   publish-release:
     name: Publish Multi-Platform Release Assets
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
     needs:
       - version
       - build-web
