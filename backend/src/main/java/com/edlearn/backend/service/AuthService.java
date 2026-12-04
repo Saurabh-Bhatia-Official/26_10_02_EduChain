@@ -11,7 +11,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import jakarta.annotation.PostConstruct;
 
 import java.util.*;
 
@@ -27,87 +26,6 @@ public class AuthService {
         this.instituteRepository = instituteRepository;
         this.userRepository = userRepository;
         this.portalTokenService = portalTokenService;
-    }
-
-    @PostConstruct
-    public void seedInitialUsers() {
-        try {
-            if (instituteRepository.findByInstituteCodeIgnoreCase("INST-2025").isEmpty()) {
-                InstituteEntity defaultInst = new InstituteEntity();
-                defaultInst.setInstituteCode("INST-2025");
-                defaultInst.setInstituteName("EduChain Campus");
-                defaultInst.setEmail("admin@apex.edu");
-                defaultInst.setInstitutePassword(passwordEncoder.encode("password123"));
-                defaultInst.setAdminPassword(passwordEncoder.encode("password123"));
-                defaultInst.setAdminName("Platform Administrator");
-                instituteRepository.save(defaultInst);
-            }
-
-            Optional<UserEntity> adminOpt = userRepository.findByEmailIgnoreCase("admin@apex.edu");
-            if (adminOpt.isEmpty()) {
-                UserEntity admin = new UserEntity();
-                admin.setEmail("admin@apex.edu");
-                admin.setName("Admin User");
-                admin.setPassword(passwordEncoder.encode("password123"));
-                admin.setRole("admin");
-                admin.setInstituteCode("INST-2025");
-                admin.setInstituteName("EduChain Campus");
-                admin.setStatus("Active");
-                userRepository.save(admin);
-            } else {
-                UserEntity admin = adminOpt.get();
-                admin.setPassword(passwordEncoder.encode("password123"));
-                admin.setRole("admin");
-                admin.setInstituteCode("INST-2025");
-                admin.setStatus("Active");
-                userRepository.save(admin);
-            }
-
-            Optional<UserEntity> teacherOpt = userRepository.findByEmailIgnoreCase("amit.sharma@institute.com");
-            if (teacherOpt.isEmpty()) {
-                UserEntity teacher = new UserEntity();
-                teacher.setEmail("amit.sharma@institute.com");
-                teacher.setName("Dr. Amit Sharma");
-                teacher.setPassword(passwordEncoder.encode("password123"));
-                teacher.setRole("teacher");
-                teacher.setInstructorId("INS-1001");
-                teacher.setDepartment("Computer Science");
-                teacher.setQualification("Ph.D Computer Science");
-                teacher.setExperience("10+ Years");
-                teacher.setInstituteCode("INST-2025");
-                teacher.setInstituteName("EduChain Campus");
-                teacher.setStatus("Active");
-                userRepository.save(teacher);
-            } else {
-                UserEntity teacher = teacherOpt.get();
-                teacher.setPassword(passwordEncoder.encode("password123"));
-                teacher.setStatus("Active");
-                userRepository.save(teacher);
-            }
-
-            Optional<UserEntity> studentOpt = userRepository.findByEmailIgnoreCase("rahul@institute.com");
-            if (studentOpt.isEmpty()) {
-                UserEntity student = new UserEntity();
-                student.setEmail("rahul@institute.com");
-                student.setName("Rahul Sharma");
-                student.setPassword(passwordEncoder.encode("password123"));
-                student.setRole("student");
-                student.setRollNumber("1023");
-                student.setClassName("Batch A");
-                student.setCourse("Computer Science");
-                student.setInstituteCode("INST-2025");
-                student.setInstituteName("EduChain Campus");
-                student.setStatus("Active");
-                userRepository.save(student);
-            } else {
-                UserEntity student = studentOpt.get();
-                student.setPassword(passwordEncoder.encode("password123"));
-                student.setStatus("Active");
-                userRepository.save(student);
-            }
-        } catch (Exception e) {
-            System.err.println("AuthService seed error: " + e.getMessage());
-        }
     }
 
     private boolean checkPassword(String rawPassword, String storedPassword) {
@@ -266,13 +184,13 @@ public class AuthService {
         String instEmail = req.getInstituteEmail() != null && !req.getInstituteEmail().isBlank()
                 ? req.getInstituteEmail().trim()
                 : "";
-        String adminEmail = req.getAdminEmail() != null && !req.getAdminEmail().isBlank()
-                ? req.getAdminEmail().trim()
-                : instEmail;
-        String emailToStore = !instEmail.isBlank() ? instEmail : adminEmail;
+        String adminEmail = req.getAdminEmail() == null ? "" : req.getAdminEmail().trim();
+        String emailToStore = instEmail;
 
-        if (!emailToStore.contains("@") || req.getInstituteName() == null || req.getInstituteName().isBlank()) {
-            return ApiResponse.error("Institute name and a valid official email are required.");
+        if (!emailToStore.contains("@") || !adminEmail.contains("@")
+            || req.getInstituteName() == null || req.getInstituteName().isBlank()
+            || req.getAdminName() == null || req.getAdminName().isBlank()) {
+            return ApiResponse.error("Institute name, official institute email, administrator name, and administrator email are required.");
         }
         if (instituteRepository.existsByEmailIgnoreCase(emailToStore) || userRepository.existsByEmailIgnoreCase(adminEmail)) {
             return ApiResponse.error("An institute or account with that email is already registered.");
@@ -298,27 +216,26 @@ public class AuthService {
         String generatedCode = "INST-" + (1000 + new Random().nextInt(9000));
         InstituteEntity institute = new InstituteEntity();
         institute.setInstituteCode(generatedCode);
-        institute.setInstituteName(req.getInstituteName() != null && !req.getInstituteName().isBlank() ? req.getInstituteName().trim() : "Apex Institute of Technology");
-        institute.setInstituteType(req.getInstituteType() != null && !req.getInstituteType().isBlank() ? req.getInstituteType().trim() : "College");
-        institute.setAdminName(req.getAdminName() != null && !req.getAdminName().isBlank() ? req.getAdminName().trim() : "Institute Administrator");
+        institute.setInstituteName(req.getInstituteName().trim());
+        institute.setInstituteType(req.getInstituteType() != null && !req.getInstituteType().isBlank() ? req.getInstituteType().trim() : null);
+        institute.setAdminName(req.getAdminName().trim());
         institute.setEmail(emailToStore);
         institute.setInstitutePassword(encodedInstitutePassword);
         institute.setAdminPassword(encodedAdminPassword);
         institute.setPassword(encodedInstitutePassword);
-        institute.setPhone(req.getPhone() != null && !req.getPhone().isBlank() ? req.getPhone().trim() : "+91 98765 43210");
-        String address = req.getAddress() != null && !req.getAddress().isBlank() ? req.getAddress().trim() : (req.getCity() != null ? req.getCity() + ", Campus" : "Central Academic Campus");
-        institute.setAddress(address);
-        institute.setCampusLocation((req.getCity() != null && !req.getCity().isBlank() ? req.getCity().trim() : "Central") + " Campus");
-        institute.setAccreditation(req.getAccreditation() != null && !req.getAccreditation().isBlank() ? req.getAccreditation().trim() : "AICTE & UGC Recognized • Grade A+ NAAC Accredited");
-        institute.setVerificationId("VRF-" + generatedCode.replace("-", "") + "-2025");
-        institute.setVerificationDate("Academic Session 2025–2026");
-        institute.setEstablishedYear(req.getEstablishedYear() != null && !req.getEstablishedYear().isBlank() ? req.getEstablishedYear().trim() : "2024");
+        institute.setPhone(req.getPhone() != null && !req.getPhone().isBlank() ? req.getPhone().trim() : null);
+        institute.setAddress(req.getAddress() != null && !req.getAddress().isBlank() ? req.getAddress().trim() : null);
+        institute.setCampusLocation(req.getCity() != null && !req.getCity().isBlank() ? req.getCity().trim() : null);
+        institute.setAccreditation(req.getAccreditation() != null && !req.getAccreditation().isBlank() ? req.getAccreditation().trim() : null);
+        institute.setVerificationId(null);
+        institute.setVerificationDate(null);
+        institute.setEstablishedYear(req.getEstablishedYear() != null && !req.getEstablishedYear().isBlank() ? req.getEstablishedYear().trim() : null);
         institute.setVerified(false);
         institute.setVerificationStatus("Verification Pending");
-        institute.setActiveSemester("Academic Year 2025–2026");
+        institute.setActiveSemester(null);
         institute.setStudentCount(0);
         institute.setFacultyCount(0);
-        institute.setDepartmentCount(1);
+        institute.setDepartmentCount(0);
 
         UserEntity adminUser;
         try {
@@ -334,13 +251,11 @@ public class AuthService {
             adminUser.setEmail(adminEmail);
             adminUser.setPassword(encodedAdminPassword);
             adminUser.setRole("admin");
-            adminUser.setName(req.getAdminName() != null && !req.getAdminName().isBlank() ? req.getAdminName().trim() : "System Administrator");
+            adminUser.setName(req.getAdminName().trim());
             adminUser.setInstituteCode(institute.getInstituteCode());
             adminUser.setInstituteName(institute.getInstituteName());
             adminUser.setPhone(institute.getPhone());
             adminUser.setAddress(institute.getAddress());
-            adminUser.setTitle("System Administrator");
-            adminUser.setDesignation("Master Administrator");
             adminUser.setStatus("Active");
             adminUser = userRepository.save(adminUser);
         } catch (Exception ex) {
@@ -380,12 +295,6 @@ public class AuthService {
         String instCode = req.getInstituteCode() == null ? "" : req.getInstituteCode().trim().toUpperCase(Locale.ROOT);
         InstituteEntity institute = instituteRepository.findByInstituteCodeIgnoreCase(instCode).orElse(null);
         if (institute == null) return ApiResponse.error("A valid institute code is required.");
-        if (req.getRollNumber() == null || req.getRollNumber().isBlank()) {
-            return ApiResponse.error("Student roll number is required.");
-        }
-        if (userRepository.existsByRollNumberIgnoreCase(req.getRollNumber().trim())) {
-            return ApiResponse.error("Student roll number already exists.");
-        }
         if (userRepository.existsByEmailIgnoreCase(email)) {
             return ApiResponse.error("An account with email " + email + " already exists. Please log in.");
         }
@@ -393,8 +302,7 @@ public class AuthService {
         UserEntity student = new UserEntity();
         student.setUserId("std_" + System.currentTimeMillis());
 
-        String studentName = req.getFullName() != null && !req.getFullName().isBlank() ? req.getFullName().trim() : "Student";
-        student.setName(studentName);
+        student.setName(req.getFullName().trim());
         student.setEmail(email);
         student.setPassword(passwordEncoder.encode(rawPass));
         student.setRole("student");
@@ -402,8 +310,7 @@ public class AuthService {
         student.setInstituteCode(instCode);
         student.setInstituteName(institute.getInstituteName());
 
-        String roll = req.getRollNumber().trim();
-        student.setRollNumber(roll);
+        student.setRollNumber(InstituteIdGenerator.generate(instCode, "STU"));
 
         String course = req.getCourse() != null ? req.getCourse().trim() : "";
         if (course.isBlank()) return ApiResponse.error("Student course is required.");
@@ -414,7 +321,7 @@ public class AuthService {
 
         String semester = req.getSemester() != null && !req.getSemester().isBlank() 
                 ? req.getSemester().trim() 
-                : "Semester 1";
+                : null;
         student.setSemester(semester);
 
         student.setPhone(req.getPhone());
@@ -437,7 +344,7 @@ public class AuthService {
 
         Map<String, Object> userMap = toUserMap(student);
         String token = portalTokenService.issue(student);
-        return ApiResponse.ok(token, userMap, "Student registered successfully! Stored in Neon database.");
+        return ApiResponse.ok(token, userMap, "Student registered successfully.");
     }
 
     public ApiResponse registerTeacher(TeacherRegisterRequest req) {
@@ -451,10 +358,8 @@ public class AuthService {
         }
         String instCode = req.getInstituteCode() == null ? "" : req.getInstituteCode().trim().toUpperCase(Locale.ROOT);
         InstituteEntity institute = instituteRepository.findByInstituteCodeIgnoreCase(instCode).orElse(null);
-        if (institute == null) return ApiResponse.error("A valid institute code is required.");
-        if (req.getEmployeeId() != null && !req.getEmployeeId().isBlank()
-                && userRepository.existsByInstructorIdIgnoreCase(req.getEmployeeId().trim())) {
-            return ApiResponse.error("Instructor ID already exists.");
+        if (institute == null) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "A valid institute code is required.");
         }
         if (userRepository.existsByEmailIgnoreCase(email)) {
             return ApiResponse.error("An account with email " + email + " already exists. Please log in.");
@@ -472,42 +377,39 @@ public class AuthService {
         teacher.setInstituteCode(instCode);
         teacher.setInstituteName(institute.getInstituteName());
 
-        String empId = req.getEmployeeId() != null && !req.getEmployeeId().isBlank() 
-                ? req.getEmployeeId().trim() 
-                : "EMP-" + (1000 + new Random().nextInt(9000));
-        teacher.setInstructorId(empId);
+        teacher.setInstructorId(InstituteIdGenerator.generate(instCode, "FAC"));
 
-        String dept = req.getDepartment() != null && !req.getDepartment().isBlank() 
-                ? req.getDepartment().trim() 
-                : "Computer Science";
+        String dept = req.getDepartment() != null && !req.getDepartment().isBlank()
+            ? req.getDepartment().trim()
+            : null;
         teacher.setDepartment(dept);
 
-        String phone = req.getPhone() != null && !req.getPhone().isBlank() 
-                ? req.getPhone().trim() 
-                : "+91 98765 00000";
+        String phone = req.getPhone() != null && !req.getPhone().isBlank()
+            ? req.getPhone().trim()
+            : null;
         teacher.setPhone(phone);
 
-        String desig = req.getDesignation() != null && !req.getDesignation().isBlank() 
-                ? req.getDesignation().trim() 
-                : "Assistant Professor";
+        String desig = req.getDesignation() != null && !req.getDesignation().isBlank()
+            ? req.getDesignation().trim()
+            : null;
         teacher.setDesignation(desig);
 
-        String qual = req.getQualification() != null && !req.getQualification().isBlank() 
-                ? req.getQualification().trim() 
-                : "Master's Degree";
+        String qual = req.getQualification() != null && !req.getQualification().isBlank()
+            ? req.getQualification().trim()
+            : null;
         teacher.setQualification(qual);
 
-        String exp = req.getExperience() != null && !req.getExperience().isBlank() 
-                ? req.getExperience().trim() 
-                : "3+ Years";
+        String exp = req.getExperience() != null && !req.getExperience().isBlank()
+            ? req.getExperience().trim()
+            : null;
         teacher.setExperience(exp);
 
-        teacher.setJoiningDate("2024-01-15");
-        teacher.setAbout("Passionate faculty educator in " + dept + ".");
+        teacher.setJoiningDate(null);
+        teacher.setAbout(null);
 
-        String addr = req.getAddress() != null && !req.getAddress().isBlank() 
-                ? req.getAddress().trim() 
-                : "Campus Faculty Quarters";
+        String addr = req.getAddress() != null && !req.getAddress().isBlank()
+            ? req.getAddress().trim()
+            : null;
         teacher.setAddress(addr);
 
         teacher.setStatus("Pending");
@@ -515,17 +417,20 @@ public class AuthService {
         try {
             teacher = userRepository.save(teacher);
         } catch (DataIntegrityViolationException ex) {
-            return ApiResponse.error("An account with the supplied email or instructor ID already exists.");
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                    "An account with this email or Employee / Faculty ID already exists at this institute.", ex);
         } catch (Exception ex) {
             return ApiResponse.error("Failed to store instructor in the database.");
         }
 
-        return ApiResponse.error("Registration request submitted. An institute administrator must activate the account before sign-in.");
+        return ApiResponse.ok("Registration request submitted. Your faculty ID is " + teacher.getInstructorId()
+            + ". An institute administrator must activate the account before sign-in.");
     }
 
     public ApiResponse forgotPassword(Map<String, String> body) {
-        String email = body != null ? body.get("email") : "user@example.com";
-        return ApiResponse.ok("Password reset instructions sent to " + email + ".");
+        String email = body != null ? body.get("email") : null;
+        if (email == null || email.isBlank()) return ApiResponse.error("Email is required.");
+        return ApiResponse.ok("Password reset instructions sent to " + email.trim() + ".");
     }
 
     private Map<String, Object> toUserMap(UserEntity user) {

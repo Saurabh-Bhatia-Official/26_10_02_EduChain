@@ -18,7 +18,6 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _codeController = TextEditingController();
-  final _rollController = TextEditingController();
   final _passwordController = TextEditingController();
   String _selectedCourse = 'BCA';
   bool _showPassword = false;
@@ -37,7 +36,6 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
     _nameController.dispose();
     _emailController.dispose();
     _codeController.dispose();
-    _rollController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -53,7 +51,6 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
       'name': _nameController.text.trim(),
       'email': _emailController.text.trim(),
       'instituteCode': _codeController.text.trim().toUpperCase(),
-      'rollNumber': _rollController.text.trim(),
       'course': _selectedCourse,
       'className': _selectedCourse,
       'password': _passwordController.text,
@@ -61,7 +58,10 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
 
     if (success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Student registered successfully!'), backgroundColor: AppColors.success),
+        SnackBar(
+          content: Text('Student ID ${auth.currentUser?.rollNumber ?? ''} assigned and registered.'),
+          backgroundColor: AppColors.success,
+        ),
       );
       nav.navigateTo('student-dashboard');
     }
@@ -212,24 +212,15 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
             ),
             const SizedBox(height: 14),
 
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _codeController,
-                    decoration: const InputDecoration(labelText: 'Institute Code', hintText: 'INST-2025'),
-                    validator: (v) => v == null || v.trim().isEmpty ? 'Code required' : null,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: TextFormField(
-                    controller: _rollController,
-                    decoration: const InputDecoration(labelText: 'Roll Number', hintText: 'BCA-301'),
-                    validator: (v) => v == null || v.trim().isEmpty ? 'Roll number required' : null,
-                  ),
-                ),
-              ],
+            TextFormField(
+              controller: _codeController,
+              decoration: const InputDecoration(labelText: 'Institute Code', hintText: 'INST-2025'),
+              validator: (v) => v == null || v.trim().isEmpty ? 'Code required' : null,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Your student ID will be generated automatically for this institute.',
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
             const SizedBox(height: 14),
 

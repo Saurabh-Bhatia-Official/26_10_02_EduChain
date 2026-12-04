@@ -94,23 +94,17 @@ public class DatabaseController {
         UserEntity actor = accessService.require(request, "admin");
         Map<String, Object> console = new LinkedHashMap<>();
         console.put("overview", getDatabaseHealth(request).getBody());
-        List<InstituteEntity> institutes = actor.getInstituteCode() == null
-                ? instituteRepository.findAll()
-                : instituteRepository.findByInstituteCodeIgnoreCase(actor.getInstituteCode()).map(List::of).orElseGet(instituteRepository::findAll);
+        List<InstituteEntity> institutes = actor.getInstituteCode() == null || actor.getInstituteCode().isBlank()
+            ? List.of()
+            : instituteRepository.findByInstituteCodeIgnoreCase(actor.getInstituteCode()).map(List::of).orElseGet(List::of);
         console.put("institutes", institutes);
 
-        List<UserEntity> users = actor.getInstituteCode() == null
-                ? userRepository.findAll()
-                : userRepository.findByInstituteCodeIgnoreCase(actor.getInstituteCode());
-        if (users.isEmpty()) {
-            users = userRepository.findAll();
-        }
+        List<UserEntity> users = actor.getInstituteCode() == null || actor.getInstituteCode().isBlank()
+            ? List.of()
+            : userRepository.findByInstituteCodeIgnoreCase(actor.getInstituteCode());
         console.put("users", users);
 
         List<com.edlearn.backend.model.StoredFileEntity> files = storedFileRepository.findByUploadedBy(actor.getId().toString());
-        if (files.isEmpty()) {
-            files = storedFileRepository.findAll();
-        }
         console.put("storedFiles", files);
         return ResponseEntity.ok(console);
     }
@@ -118,9 +112,9 @@ public class DatabaseController {
     @GetMapping("/institutes")
     public ResponseEntity<List<InstituteEntity>> getAllInstitutes(HttpServletRequest request) {
         UserEntity actor = accessService.require(request, "admin");
-        List<InstituteEntity> institutes = actor.getInstituteCode() == null
-                ? instituteRepository.findAll()
-                : instituteRepository.findByInstituteCodeIgnoreCase(actor.getInstituteCode()).map(List::of).orElseGet(instituteRepository::findAll);
+        List<InstituteEntity> institutes = actor.getInstituteCode() == null || actor.getInstituteCode().isBlank()
+            ? List.of()
+            : instituteRepository.findByInstituteCodeIgnoreCase(actor.getInstituteCode()).map(List::of).orElseGet(List::of);
         return ResponseEntity.ok(institutes);
     }
 
@@ -128,20 +122,14 @@ public class DatabaseController {
     public ResponseEntity<List<UserEntity>> getAllUsers(HttpServletRequest request, @RequestParam(required = false) String role) {
         UserEntity actor = accessService.require(request, "admin");
         if (role != null && !role.isBlank()) {
-            List<UserEntity> byRole = actor.getInstituteCode() != null
+            List<UserEntity> byRole = actor.getInstituteCode() != null && !actor.getInstituteCode().isBlank()
                     ? userRepository.findByInstituteCodeIgnoreCaseAndRoleIgnoreCase(actor.getInstituteCode(), role)
                     : List.of();
-            if (byRole.isEmpty()) {
-                byRole = userRepository.findByRoleIgnoreCase(role);
-            }
             return ResponseEntity.ok(byRole);
         }
-        List<UserEntity> all = actor.getInstituteCode() != null
+        List<UserEntity> all = actor.getInstituteCode() != null && !actor.getInstituteCode().isBlank()
                 ? userRepository.findByInstituteCodeIgnoreCase(actor.getInstituteCode())
                 : List.of();
-        if (all.isEmpty()) {
-            all = userRepository.findAll();
-        }
         return ResponseEntity.ok(all);
     }
 }

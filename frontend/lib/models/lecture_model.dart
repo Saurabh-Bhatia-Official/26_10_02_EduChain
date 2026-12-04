@@ -26,14 +26,14 @@ class LectureModel {
   factory LectureModel.fromJson(Map<String, dynamic> json) {
     return LectureModel(
       id: json['id']?.toString() ?? '',
-      title: json['title']?.toString() ?? 'Lecture',
-      courseCode: json['courseCode']?.toString() ?? 'CS-301',
-      courseName: json['courseName']?.toString() ?? 'Database Systems',
-      date: json['date']?.toString() ?? 'May 04, 2025',
-      time: json['time']?.toString() ?? '10:00 AM - 11:30 AM',
-      room: json['room']?.toString() ?? 'Hall 302',
+      title: json['title']?.toString() ?? '',
+      courseCode: json['courseCode']?.toString() ?? '',
+      courseName: json['courseName']?.toString() ?? '',
+      date: json['classDate']?.toString() ?? json['date']?.toString() ?? '',
+      time: json['time']?.toString() ?? '',
+      room: json['room']?.toString() ?? '',
       status: json['status']?.toString() ?? 'Scheduled',
-      topic: json['topic']?.toString() ?? 'Relational Schema & Normalization',
+      topic: json['topic']?.toString() ?? json['subject']?.toString() ?? '',
       materialsUrl: json['materialsUrl']?.toString(),
     );
   }

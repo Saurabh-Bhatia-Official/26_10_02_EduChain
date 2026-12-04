@@ -31,6 +31,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       for (final width in [360.0, 600.0, 1280.0]) {
         await _pumpStudentPortal(tester, tab: 'dashboard', width: width);
+        expect(find.text('My Classrooms'), findsWidgets);
         expect(find.text("Today's Lectures"), findsOneWidget);
         expect(find.text('Quick Access'), findsOneWidget);
         final exception = tester.takeException();

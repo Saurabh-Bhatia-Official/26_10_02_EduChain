@@ -2,6 +2,8 @@ package com.edlearn.backend.repository;
 
 import com.edlearn.backend.model.AttendanceEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -18,4 +20,13 @@ public interface AttendanceRepository extends JpaRepository<AttendanceEntity, UU
     List<AttendanceEntity> findByUserIdOrderByJoinTimeDesc(UUID userId);
 
     long countByLiveClassIdAndStatus(UUID liveClassId, String status);
+
+        @Query("SELECT COUNT(a) FROM AttendanceEntity a WHERE LOWER(a.liveClass.classroom.instituteCode) = LOWER(:instituteCode) " +
+            "AND LOWER(a.user.instituteCode) = LOWER(:instituteCode) AND LOWER(a.user.role) = 'student'")
+    long countByInstituteCode(@Param("instituteCode") String instituteCode);
+
+    @Query("SELECT COUNT(a) FROM AttendanceEntity a WHERE LOWER(a.liveClass.classroom.instituteCode) = LOWER(:instituteCode) " +
+            "AND LOWER(a.user.instituteCode) = LOWER(:instituteCode) AND LOWER(a.user.role) = 'student' " +
+            "AND UPPER(a.status) IN ('PRESENT', 'LATE')")
+    long countPresentByInstituteCode(@Param("instituteCode") String instituteCode);
 }

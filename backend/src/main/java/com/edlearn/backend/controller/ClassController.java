@@ -36,9 +36,9 @@ public class ClassController {
     public List<Map<String, Object>> getClasses(HttpServletRequest request) {
         UserEntity actor = accessService.require(request, "admin", "teacher", "instructor", "student");
         if ("admin".equalsIgnoreCase(actor.getRole())) {
-            return classService.getAllClassesForAdmin();
+            return classService.getAllClassesForAdmin(actor.getInstituteCode());
         } else if ("teacher".equalsIgnoreCase(actor.getRole()) || "instructor".equalsIgnoreCase(actor.getRole())) {
-            return classService.getInstructorClasses(actor.getId());
+            return classService.getInstructorClasses(actor.getId(), actor.getInstituteCode());
         } else {
             return classService.getStudentClasses(actor);
         }

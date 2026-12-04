@@ -311,7 +311,9 @@ public class ExamService {
         exam.setTitle(title);
         exam.setCourseCode((String) body.get("courseCode"));
         exam.setCourseName((String) body.get("courseName"));
-        exam.setClassName((String) body.getOrDefault("className", "Default Class"));
+        String className = Objects.toString(body.get("className"), "").trim();
+        if (className.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Exam class is required.");
+        exam.setClassName(className);
         exam.setSectionName((String) body.get("sectionName"));
         if (creator.getInstituteCode() == null || creator.getInstituteCode().isBlank()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your account is not linked to an institute.");
@@ -497,8 +499,8 @@ public class ExamService {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("id", e.getId());
         map.put("title", e.getTitle());
-        map.put("courseCode", e.getCourseCode() != null ? e.getCourseCode() : "CS-301");
-        map.put("courseName", e.getCourseName() != null ? e.getCourseName() : "Database Management Systems");
+        map.put("courseCode", e.getCourseCode());
+        map.put("courseName", e.getCourseName());
         map.put("className", e.getClassName());
         map.put("sectionName", e.getSectionName());
         map.put("durationMinutes", e.getDurationMinutes());

@@ -85,10 +85,10 @@ class UserModel {
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
     return UserModel(
-      id: json['id']?.toString() ?? json['userId']?.toString() ?? 'usr_${DateTime.now().millisecondsSinceEpoch}',
-      name: json['name']?.toString() ?? json['fullName']?.toString() ?? 'User',
+      id: json['id']?.toString() ?? json['userId']?.toString() ?? '',
+      name: json['name']?.toString() ?? json['fullName']?.toString() ?? '',
       email: json['email']?.toString() ?? '',
-      role: json['role']?.toString().toLowerCase() ?? 'student',
+      role: json['role']?.toString().toLowerCase() ?? '',
       instituteCode: json['instituteCode']?.toString(),
       instituteName: json['instituteName']?.toString(),
       instituteType: json['instituteType']?.toString(),

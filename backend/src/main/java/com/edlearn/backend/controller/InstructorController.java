@@ -55,16 +55,13 @@ public class InstructorController {
 
     @GetMapping
     public List<UserEntity> getAllInstructors(HttpServletRequest request, @RequestParam(required = false) String search) {
-        UserEntity actor = accessService.resolveOptional(request).orElse(null);
-        List<UserEntity> list;
-        if (actor != null && actor.getInstituteCode() != null && !actor.getInstituteCode().isBlank()) {
-            list = userRepository.findByInstituteCodeIgnoreCaseAndRoleIgnoreCaseOrderByCreatedAtDesc(actor.getInstituteCode(), "teacher");
-            if (list.isEmpty()) {
-                list = userRepository.findAll().stream().filter(u -> isInstructorRole(u.getRole())).toList();
-            }
-        } else {
-            list = userRepository.findAll().stream().filter(u -> isInstructorRole(u.getRole())).toList();
+        UserEntity actor = accessService.require(request, "admin", "teacher", "instructor");
+        if (actor.getInstituteCode() == null || actor.getInstituteCode().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your account is not linked to an institute.");
         }
+        List<UserEntity> list = new ArrayList<>(userRepository.findByInstituteCodeIgnoreCaseAndRoleIgnoreCaseOrderByCreatedAtDesc(actor.getInstituteCode(), "teacher"));
+        list.addAll(userRepository.findByInstituteCodeIgnoreCaseAndRoleIgnoreCaseOrderByCreatedAtDesc(actor.getInstituteCode(), "instructor"));
+        list.sort(Comparator.comparing(UserEntity::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())));
 
         if (search != null && !search.isBlank()) {
             String q = search.toLowerCase();
@@ -81,14 +78,17 @@ public class InstructorController {
 
     @GetMapping("/{id}")
     public UserEntity getInstructor(HttpServletRequest request, @PathVariable String id) {
-        accessService.require(request, "admin", "teacher", "instructor");
-        return findInstructor(id);
+        UserEntity actor = accessService.require(request, "admin", "teacher", "instructor");
+        UserEntity instructor = findInstructor(id);
+        requireSameInstitute(actor, instructor);
+        return instructor;
     }
 
     @GetMapping("/{id}/profile")
     public Map<String, Object> getInstructorProfile(HttpServletRequest request, @PathVariable String id) {
-        accessService.require(request, "admin", "teacher", "instructor");
+        UserEntity actor = accessService.require(request, "admin", "teacher", "instructor");
         UserEntity instructor = findInstructor(id);
+        requireSameInstitute(actor, instructor);
         Optional<InstructorProfileEntity> profileOpt = instructorProfileRepository.findByUserId(instructor.getId());
 
         Map<String, Object> map = new LinkedHashMap<>();
@@ -125,16 +125,13 @@ public class InstructorController {
         if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already exists: " + email);
         }
-        if (instructor.getInstructorId() != null && !instructor.getInstructorId().isBlank()) {
-            if (userRepository.existsByInstructorIdIgnoreCase(instructor.getInstructorId().trim())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Instructor ID already exists: " + instructor.getInstructorId());
-            }
-        }
-
         instructor.setId(null);
         instructor.setRole("teacher");
         instructor.setEmail(email);
-        String instCode = actor.getInstituteCode() != null && !actor.getInstituteCode().isBlank() ? actor.getInstituteCode() : "INST-2025";
+        String instCode = actor.getInstituteCode();
+        if (instCode == null || instCode.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your admin account is not linked to an institute.");
+        }
         instructor.setInstituteCode(instCode);
         instructor.setInstituteName(actor.getInstituteName() != null ? actor.getInstituteName() : "EduChain Campus");
         instructor.setPassword(PASSWORD_ENCODER.encode(initialPassword));
@@ -152,30 +149,7 @@ public class InstructorController {
         if (instructor.getDepartment() == null || instructor.getDepartment().isBlank()) {
             instructor.setDepartment("Computer Science");
         }
-        if (instructor.getInstructorId() == null || instructor.getInstructorId().isBlank()) {
-            instructor.setInstructorId("INS-" + (1000 + new Random().nextInt(9000)));
-        }
-        if (instructor.getDesignation() == null || instructor.getDesignation().isBlank()) {
-            instructor.setDesignation("Instructor");
-        }
-        if (instructor.getQualification() == null || instructor.getQualification().isBlank()) {
-            instructor.setQualification("Master's Degree");
-        }
-        if (instructor.getExperience() == null || instructor.getExperience().isBlank()) {
-            instructor.setExperience("3+ Years");
-        }
-        if (instructor.getPhone() == null || instructor.getPhone().isBlank()) {
-            instructor.setPhone("+91 98765 00000");
-        }
-        if (instructor.getAddress() == null || instructor.getAddress().isBlank()) {
-            instructor.setAddress("Campus Faculty Quarters");
-        }
-        if (instructor.getJoiningDate() == null || instructor.getJoiningDate().isBlank()) {
-            instructor.setJoiningDate("2024-01-15");
-        }
-        if (instructor.getAbout() == null || instructor.getAbout().isBlank()) {
-            instructor.setAbout("Passionate instructor in " + instructor.getDepartment());
-        }
+        instructor.setInstructorId(com.edlearn.backend.service.InstituteIdGenerator.generate(instCode, "FAC"));
 
         UserEntity savedInstructor;
         try {
@@ -200,8 +174,9 @@ public class InstructorController {
 
     @PutMapping("/{id}")
     public UserEntity updateInstructor(HttpServletRequest request, @PathVariable String id, @RequestBody UserEntity updated) {
-        accessService.require(request, "admin");
+        UserEntity actor = accessService.require(request, "admin");
         UserEntity instructor = findInstructor(id);
+        requireSameInstitute(actor, instructor);
 
         if (updated.getName() != null && !updated.getName().isBlank()) {
             instructor.setName(updated.getName().trim());
@@ -209,7 +184,6 @@ public class InstructorController {
             instructor.setName(updated.getFullName().trim());
         }
         if (updated.getEmail() != null && !updated.getEmail().isBlank()) instructor.setEmail(updated.getEmail().trim());
-        if (updated.getInstructorId() != null && !updated.getInstructorId().isBlank()) instructor.setInstructorId(updated.getInstructorId().trim());
         if (updated.getDepartment() != null && !updated.getDepartment().isBlank()) instructor.setDepartment(updated.getDepartment().trim());
         if (updated.getDesignation() != null && !updated.getDesignation().isBlank()) instructor.setDesignation(updated.getDesignation().trim());
         if (updated.getQualification() != null && !updated.getQualification().isBlank()) instructor.setQualification(updated.getQualification().trim());
@@ -246,8 +220,9 @@ public class InstructorController {
 
     @PutMapping("/{id}/status")
     public ResponseEntity<Map<String, Object>> updateStatus(HttpServletRequest request, @PathVariable String id, @RequestBody Map<String, Object> body) {
-        accessService.require(request, "admin");
+        UserEntity actor = accessService.require(request, "admin");
         UserEntity instructor = findInstructor(id);
+        requireSameInstitute(actor, instructor);
         String status = (String) body.get("status");
         if (status != null && !status.isBlank()) {
             instructor.setStatus(status.trim());
@@ -258,12 +233,20 @@ public class InstructorController {
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Map<String, Object>> deleteInstructor(HttpServletRequest request, @PathVariable String id) {
-        accessService.require(request, "admin");
+        UserEntity actor = accessService.require(request, "admin");
         UserEntity instructor = findInstructor(id);
+        requireSameInstitute(actor, instructor);
         try {
             instructorProfileRepository.deleteByUserId(instructor.getId());
         } catch (Exception ignored) {}
         userRepository.delete(instructor);
         return ResponseEntity.ok(Map.of("success", true, "message", "Instructor deleted successfully", "id", id));
+    }
+
+    private void requireSameInstitute(UserEntity actor, UserEntity target) {
+        if (actor.getInstituteCode() == null || target.getInstituteCode() == null
+                || !actor.getInstituteCode().equalsIgnoreCase(target.getInstituteCode())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Instructor not found.");
+        }
     }
 }

@@ -150,16 +150,22 @@ public class ClassService {
         if (body.get("courseId") != null && !body.get("courseId").toString().isBlank()) {
             try {
                 UUID courseId = UUID.fromString(body.get("courseId").toString());
-                courseRepository.findById(courseId).ifPresent(cls::setCourse);
-            } catch (Exception ignored) {}
+                CourseEntity course = courseRepository.findById(courseId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found."));
+                requireSameInstitute(instructor, course.getInstituteCode());
+                cls.setCourse(course);
+            } catch (IllegalArgumentException ignored) {}
         }
 
         // Associate with batch
         if (body.get("batchId") != null && !body.get("batchId").toString().isBlank()) {
             try {
                 UUID batchId = UUID.fromString(body.get("batchId").toString());
-                batchRepository.findById(batchId).ifPresent(cls::setBatch);
-            } catch (Exception ignored) {}
+                BatchEntity batch = batchRepository.findById(batchId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Batch not found."));
+                requireSameInstitute(instructor, batch.getInstituteCode());
+                cls.setBatch(batch);
+            } catch (IllegalArgumentException ignored) {}
         }
 
         ClassEntity saved = classRepository.save(cls);
@@ -170,6 +176,7 @@ public class ClassService {
     public Map<String, Object> updateClass(UserEntity actor, UUID classId, Map<String, Object> body) {
         ClassEntity cls = classRepository.findById(classId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Class not found."));
+        requireClassInSameInstitute(actor, cls);
 
         // Only class instructor or admin can edit
         if (!"admin".equalsIgnoreCase(actor.getRole()) && !cls.getInstructor().getId().equals(actor.getId())) {
@@ -194,14 +201,20 @@ public class ClassService {
 
         if (body.get("courseId") != null && !body.get("courseId").toString().isBlank()) {
             try {
-                courseRepository.findById(UUID.fromString(body.get("courseId").toString())).ifPresent(cls::setCourse);
-            } catch (Exception ignored) {}
+                CourseEntity course = courseRepository.findById(UUID.fromString(body.get("courseId").toString()))
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found."));
+                requireSameInstitute(actor, course.getInstituteCode());
+                cls.setCourse(course);
+            } catch (IllegalArgumentException ignored) {}
         }
 
         if (body.get("batchId") != null && !body.get("batchId").toString().isBlank()) {
             try {
-                batchRepository.findById(UUID.fromString(body.get("batchId").toString())).ifPresent(cls::setBatch);
-            } catch (Exception ignored) {}
+                BatchEntity batch = batchRepository.findById(UUID.fromString(body.get("batchId").toString()))
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Batch not found."));
+                requireSameInstitute(actor, batch.getInstituteCode());
+                cls.setBatch(batch);
+            } catch (IllegalArgumentException ignored) {}
         }
 
         return formatClass(classRepository.save(cls), actor);
@@ -211,6 +224,7 @@ public class ClassService {
     public void deleteClass(UserEntity actor, UUID classId) {
         ClassEntity cls = classRepository.findById(classId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Class not found."));
+        requireClassInSameInstitute(actor, cls);
 
         if (!"admin".equalsIgnoreCase(actor.getRole()) && !cls.getInstructor().getId().equals(actor.getId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are only permitted to delete your own classes.");
@@ -220,15 +234,48 @@ public class ClassService {
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> getAllClassesForAdmin() {
-        return classRepository.findAll().stream()
+    public List<Map<String, Object>> getAllClassesForAdmin(String instituteCode) {
+        if (instituteCode == null || instituteCode.isBlank()) return Collections.emptyList();
+        return classRepository.findByInstituteCode(instituteCode).stream()
                 .map(c -> formatClass(c, null))
                 .collect(Collectors.toList());
     }
 
+    private String classInstituteCode(ClassEntity cls) {
+        if (cls.getCourse() != null && cls.getCourse().getInstituteCode() != null) return cls.getCourse().getInstituteCode();
+        if (cls.getBatch() != null && cls.getBatch().getInstituteCode() != null) return cls.getBatch().getInstituteCode();
+        return cls.getInstructor() != null ? cls.getInstructor().getInstituteCode() : null;
+    }
+
+    private void requireSameInstitute(UserEntity actor, String instituteCode) {
+        if (actor.getInstituteCode() == null || instituteCode == null
+                || !actor.getInstituteCode().equalsIgnoreCase(instituteCode)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Record not found.");
+        }
+    }
+
+    private boolean belongsToInstitute(ClassEntity cls, String instituteCode) {
+        return (cls.getInstructor() == null || sameInstitute(cls.getInstructor().getInstituteCode(), instituteCode))
+                && (cls.getCourse() == null || sameInstitute(cls.getCourse().getInstituteCode(), instituteCode))
+                && (cls.getBatch() == null || sameInstitute(cls.getBatch().getInstituteCode(), instituteCode));
+    }
+
+    private boolean sameInstitute(String first, String second) {
+        return first != null && second != null && first.equalsIgnoreCase(second);
+    }
+
+    private void requireClassInSameInstitute(UserEntity actor, ClassEntity cls) {
+        if (actor.getInstituteCode() == null || !belongsToInstitute(cls, actor.getInstituteCode())
+                || classInstituteCode(cls) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Record not found.");
+        }
+    }
+
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> getInstructorClasses(UUID instructorId) {
-        return classRepository.findByInstructorIdOrderByCreatedAtDesc(instructorId).stream()
+    public List<Map<String, Object>> getInstructorClasses(UUID instructorId, String instituteCode) {
+        if (instituteCode == null || instituteCode.isBlank()) return Collections.emptyList();
+        return classRepository.findByInstructorAndInstituteCode(instructorId, instituteCode).stream()
+                .filter(c -> belongsToInstitute(c, instituteCode))
                 .map(c -> formatClass(c, null))
                 .collect(Collectors.toList());
     }
@@ -238,7 +285,8 @@ public class ClassService {
      */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getStudentClasses(UserEntity student) {
-        List<EnrollmentEntity> enrollments = enrollmentRepository.findByStudentId(student.getId());
+        List<EnrollmentEntity> enrollments = enrollmentRepository.findByStudentIdAndInstituteCode(
+            student.getId(), student.getInstituteCode());
         if (enrollments.isEmpty()) {
             return Collections.emptyList();
         }
@@ -274,6 +322,7 @@ public class ClassService {
 
         // Auto-update status for classes whose time has passed
         return eligibleClasses.stream()
+            .filter(c -> belongsToInstitute(c, student.getInstituteCode()))
                 .map(c -> formatClass(c, student))
                 .collect(Collectors.toList());
     }
@@ -282,6 +331,7 @@ public class ClassService {
     public Map<String, Object> joinClass(UserEntity user, UUID classId) {
         ClassEntity cls = classRepository.findById(classId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Class not found."));
+        requireClassInSameInstitute(user, cls);
 
         // If user is student, verify enrollment
         if ("student".equalsIgnoreCase(user.getRole())) {

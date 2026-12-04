@@ -28,6 +28,8 @@ public class DashboardController {
     private final CourseRepository courseRepository;
     private final AssignmentRepository assignmentRepository;
     private final AssignmentSubmissionRepository submissionRepository;
+    private final BatchRepository batchRepository;
+    private final AttendanceRepository attendanceRepository;
     private final ClassService classService;
     private final PortalAccessService accessService;
 
@@ -40,6 +42,8 @@ public class DashboardController {
                                CourseRepository courseRepository,
                                AssignmentRepository assignmentRepository,
                                AssignmentSubmissionRepository submissionRepository,
+                               BatchRepository batchRepository,
+                               AttendanceRepository attendanceRepository,
                                ClassService classService,
                                PortalAccessService accessService) {
         this.userRepository = userRepository;
@@ -51,33 +55,29 @@ public class DashboardController {
         this.courseRepository = courseRepository;
         this.assignmentRepository = assignmentRepository;
         this.submissionRepository = submissionRepository;
+        this.batchRepository = batchRepository;
+        this.attendanceRepository = attendanceRepository;
         this.classService = classService;
         this.accessService = accessService;
     }
 
     @GetMapping({"/admin", "/admin/", "/stats", "/stats/"})
     public ResponseEntity<Map<String, Object>> getAdminDashboardStats(HttpServletRequest request) {
-        UserEntity actor = accessService.resolveOptional(request).orElse(null);
-        String instituteCode = actor != null ? actor.getInstituteCode() : null;
-
-        long studentCount;
-        long instructorCount;
-        if (instituteCode != null && !instituteCode.isBlank()) {
-            studentCount = userRepository.countByInstituteCodeIgnoreCaseAndRoleIgnoreCase(instituteCode, "student");
-            instructorCount = userRepository.countByInstituteCodeIgnoreCaseAndRoleIgnoreCase(instituteCode, "teacher");
-            if (instructorCount == 0) {
-                instructorCount = userRepository.findAll().stream().filter(u -> "teacher".equalsIgnoreCase(u.getRole()) || "instructor".equalsIgnoreCase(u.getRole())).count();
-            }
-            if (studentCount == 0) {
-                studentCount = userRepository.findAll().stream().filter(u -> "student".equalsIgnoreCase(u.getRole())).count();
-            }
-        } else {
-            studentCount = userRepository.findAll().stream().filter(u -> "student".equalsIgnoreCase(u.getRole())).count();
-            instructorCount = userRepository.findAll().stream().filter(u -> "teacher".equalsIgnoreCase(u.getRole()) || "instructor".equalsIgnoreCase(u.getRole())).count();
+        UserEntity actor = accessService.require(request, "admin");
+        String instituteCode = actor.getInstituteCode();
+        if (instituteCode == null || instituteCode.isBlank()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Your admin account is not linked to an institute.");
         }
 
-        List<ClassEntity> allClasses = classRepository.findAll();
+        long studentCount = userRepository.countByInstituteCodeIgnoreCaseAndRoleIgnoreCase(instituteCode, "student");
+        long instructorCount = userRepository.countByInstituteCodeIgnoreCaseAndRoleIgnoreCaseAndStatusIgnoreCase(instituteCode, "teacher", "Active")
+            + userRepository.countByInstituteCodeIgnoreCaseAndRoleIgnoreCaseAndStatusIgnoreCase(instituteCode, "instructor", "Active");
+        List<ClassEntity> allClasses = classRepository.findByInstituteCode(instituteCode);
         long totalClasses = allClasses.size();
+        long totalBatches = batchRepository.countByInstituteCodeIgnoreCase(instituteCode);
+        long attendanceRecords = attendanceRepository.countByInstituteCode(instituteCode);
+        long presentRecords = attendanceRepository.countPresentByInstituteCode(instituteCode);
         long upcomingClasses = 0;
         long completedClasses = 0;
 
@@ -97,20 +97,21 @@ public class DashboardController {
         stats.put("upcomingClasses", upcomingClasses);
         stats.put("completedClasses", completedClasses);
         stats.put("activeClasses", totalClasses);
-        stats.put("totalInstitutes", 1);
-        stats.put("attendanceRate", 94.5);
+        stats.put("activeBatches", totalBatches);
+        stats.put("totalBatches", totalBatches);
+        stats.put("totalInstitutes", instituteRepository.existsByInstituteCodeIgnoreCase(instituteCode) ? 1 : 0);
+        stats.put("attendanceRate", attendanceRecords == 0 ? 0.0 : presentRecords * 100.0 / attendanceRecords);
         stats.put("systemStatus", "Connected");
 
-        List<UserEntity> recentStudents = userRepository.findAll().stream()
-                .filter(u -> "student".equalsIgnoreCase(u.getRole()))
-                .sorted((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()))
+        List<UserEntity> recentStudents = userRepository.findByInstituteCodeIgnoreCaseAndRoleIgnoreCaseOrderByCreatedAtDesc(instituteCode, "student").stream()
                 .limit(6)
                 .collect(Collectors.toList());
         stats.put("recentStudents", recentStudents);
 
-        List<UserEntity> recentInstructors = userRepository.findAll().stream()
-                .filter(u -> "teacher".equalsIgnoreCase(u.getRole()) || "instructor".equalsIgnoreCase(u.getRole()))
-                .sorted((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()))
+        List<UserEntity> recentInstructors = java.util.stream.Stream.concat(
+                userRepository.findByInstituteCodeIgnoreCaseAndRoleIgnoreCaseOrderByCreatedAtDesc(instituteCode, "teacher").stream(),
+                userRepository.findByInstituteCodeIgnoreCaseAndRoleIgnoreCaseOrderByCreatedAtDesc(instituteCode, "instructor").stream())
+            .sorted(Comparator.comparing(UserEntity::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(6)
                 .collect(Collectors.toList());
         stats.put("recentInstructors", recentInstructors);
@@ -133,7 +134,12 @@ public class DashboardController {
             } catch (Exception ignored) {}
         }
 
-        List<ClassEntity> instructorClasses = classRepository.findByInstructorIdOrderByCreatedAtDesc(targetInstructor.getId());
+        if (actor.getInstituteCode() == null || targetInstructor.getInstituteCode() == null
+            || !actor.getInstituteCode().equalsIgnoreCase(targetInstructor.getInstituteCode())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.NOT_FOUND, "Instructor not found.");
+        }
+        List<ClassEntity> instructorClasses = classRepository.findByInstructorAndInstituteCode(targetInstructor.getId(), actor.getInstituteCode());
         long totalClasses = instructorClasses.size();
         long upcomingClasses = 0;
         long completedClasses = 0;
@@ -147,10 +153,11 @@ public class DashboardController {
         }
 
         // Calculate enrolled students in courses/batches taught by instructor
-        List<CourseEntity> courses = courseRepository.findByInstructorIdOrderByCreatedAtDesc(targetInstructor.getId());
+        List<CourseEntity> courses = courseRepository.findByInstructorIdAndInstituteCodeIgnoreCaseOrderByCreatedAtDesc(
+            targetInstructor.getId(), actor.getInstituteCode());
         Set<UUID> enrolledStudentIds = new HashSet<>();
         for (CourseEntity course : courses) {
-            List<EnrollmentEntity> enrollments = enrollmentRepository.findByCourseId(course.getId());
+            List<EnrollmentEntity> enrollments = enrollmentRepository.findByCourseIdAndInstituteCode(course.getId(), actor.getInstituteCode());
             for (EnrollmentEntity e : enrollments) {
                 enrolledStudentIds.add(e.getStudent().getId());
             }
@@ -158,7 +165,7 @@ public class DashboardController {
         long totalEnrolledStudents = enrolledStudentIds.size();
         if (totalEnrolledStudents == 0) {
             totalEnrolledStudents = classroomRepository.findAllClassroomsByUserId(targetInstructor.getId()).stream()
-                    .mapToLong(c -> classroomMemberRepository.countActiveStudents(c.getId())).sum();
+                    .mapToLong(c -> classroomMemberRepository.countActiveStudentsByInstitute(c.getId(), actor.getInstituteCode())).sum();
         }
 
         Map<String, Object> stats = new LinkedHashMap<>();
@@ -170,7 +177,8 @@ public class DashboardController {
         stats.put("totalEnrolledStudents", totalEnrolledStudents);
         stats.put("assignedCourses", courses.size());
         stats.put("pendingAssignments", assignmentRepository.countByInstructorId(targetInstructor.getId()));
-        stats.put("averageClassRating", 4.9);
+        stats.put("upcomingLectures", upcomingClasses);
+        stats.put("averageClassRating", 0.0);
 
         final UserEntity instructorForFormat = targetInstructor;
         List<Map<String, Object>> formattedClasses = instructorClasses.stream()
@@ -185,7 +193,7 @@ public class DashboardController {
     public ResponseEntity<Map<String, Object>> getStudentDashboardStats(HttpServletRequest request) {
         UserEntity student = accessService.require(request, "student");
 
-        List<EnrollmentEntity> enrollments = enrollmentRepository.findByStudentId(student.getId());
+        List<EnrollmentEntity> enrollments = enrollmentRepository.findByStudentIdAndInstituteCode(student.getId(), student.getInstituteCode());
         long totalEnrolledCourses = enrollments.stream().map(EnrollmentEntity::getCourse).distinct().count();
 
         List<Map<String, Object>> studentClasses = classService.getStudentClasses(student);

@@ -9,6 +9,7 @@ class CourseModel {
   final double progress;
   final String status;
   final String instructor;
+  final String description;
 
   CourseModel({
     required this.id,
@@ -19,22 +20,25 @@ class CourseModel {
     required this.semester,
     required this.studentsEnrolled,
     required this.progress,
-    this.status = 'Active',
-    this.instructor = 'Dr. Amit Sharma',
+    this.status = '',
+    this.instructor = '',
+    this.description = '',
   });
 
   factory CourseModel.fromJson(Map<String, dynamic> json) {
     return CourseModel(
       id: json['id']?.toString() ?? '',
-      code: json['code']?.toString() ?? 'CS-101',
-      name: json['name']?.toString() ?? 'Course Name',
-      department: json['department']?.toString() ?? 'Computer Science',
-      credits: (json['credits'] as num?)?.toInt() ?? 4,
-      semester: json['semester']?.toString() ?? 'Semester 3',
-      studentsEnrolled: (json['studentsEnrolled'] as num?)?.toInt() ?? 48,
-      progress: (json['progress'] as num?)?.toDouble() ?? 0.65,
+        code: json['courseCode']?.toString() ?? json['code']?.toString() ?? '',
+        name: json['courseName']?.toString() ?? json['name']?.toString() ?? '',
+        department: json['department']?.toString() ?? '',
+        credits: (json['credits'] as num?)?.toInt() ?? 0,
+        semester: json['semester']?.toString() ?? '',
+        studentsEnrolled: (json['enrollmentCount'] as num?)?.toInt() ??
+          (json['studentsEnrolled'] as num?)?.toInt() ?? 0,
+        progress: (json['progress'] as num?)?.toDouble() ?? 0,
       status: json['status']?.toString() ?? 'Active',
-      instructor: json['instructor']?.toString() ?? 'Dr. Amit Sharma',
+      instructor: json['instructorName']?.toString() ?? json['instructor']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
     );
   }
 
@@ -50,6 +54,7 @@ class CourseModel {
       'progress': progress,
       'status': status,
       'instructor': instructor,
+      'description': description,
     };
   }
 }

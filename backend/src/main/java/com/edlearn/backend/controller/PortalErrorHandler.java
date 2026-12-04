@@ -15,7 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-@RestControllerAdvice(assignableTypes = {PortalModuleController.class, LeaveAttachmentController.class, ExamController.class})
+@RestControllerAdvice(assignableTypes = {PortalModuleController.class, LeaveAttachmentController.class, ExamController.class, AuthController.class})
 public class PortalErrorHandler {
 
     private static final Logger log = LoggerFactory.getLogger(PortalErrorHandler.class);

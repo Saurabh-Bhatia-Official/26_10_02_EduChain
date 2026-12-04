@@ -42,8 +42,8 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
     final user = auth.currentUser;
     final isDesktop = MediaQuery.of(context).size.width >= 900;
 
-    final instituteCode = user?.instituteCode ?? 'INST-2025';
-    final instituteName = user?.instituteName ?? 'Apex Institute of Technology';
+    final instituteCode = user?.instituteCode ?? 'Not linked';
+    final instituteName = user?.instituteName ?? 'Institute not selected';
     final isInstituteLoggedIn = auth.isInstitute;
 
     return Scaffold(
@@ -115,7 +115,7 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
                                                       color: Colors.white.withValues(alpha: 0.15),
                                                       borderRadius: BorderRadius.circular(8),
                                                     ),
-                                                    child: const Text('Verified Academic Campus', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                                                    child: const Text('Institute portal', style: TextStyle(color: Colors.white70, fontSize: 11)),
                                                   ),
                                                   const SizedBox(width: 8),
                                                   Container(
@@ -124,7 +124,7 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
                                                       color: AppColors.successBg,
                                                       borderRadius: BorderRadius.circular(8),
                                                     ),
-                                                    child: const Text('● Live Portal', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.w700)),
+                                                    child: const Text('Role access', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.w700)),
                                                   ),
                                                 ],
                                               ),
@@ -190,18 +190,6 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
                                     ],
                                   ),
                             const SizedBox(height: 24),
-                            const Divider(color: Colors.white12),
-                            const SizedBox(height: 16),
-                            // Metrics strip
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceAround,
-                              children: [
-                                _buildMetric('1,420+', 'Enrolled Students', Icons.school, AppColors.studentPrimary),
-                                _buildMetric('86', 'Faculty Instructors', Icons.people, AppColors.teacherPrimary),
-                                _buildMetric('24', 'Active Courses', Icons.layers, AppColors.accentPurple),
-                                _buildMetric('2025-2026', 'Academic Year', Icons.event_note, AppColors.accentOrange),
-                              ],
-                            ),
                           ],
                         ),
                       ),
@@ -285,26 +273,6 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildMetric(String value, String label, IconData icon, Color color) {
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(color: color.withValues(alpha: 0.15), shape: BoxShape.circle),
-          child: Icon(icon, color: color, size: 16),
-        ),
-        const SizedBox(width: 8),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white)),
-            Text(label, style: const TextStyle(fontSize: 10, color: Colors.white70)),
-          ],
-        ),
-      ],
     );
   }
 

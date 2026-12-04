@@ -24,6 +24,7 @@ class StudentProvider with ChangeNotifier {
     try {
       _students = await _apiService.getStudents(query);
     } catch (e) {
+      _students = [];
       _errorMessage = e.toString().replaceFirst('Exception: ', '');
     } finally {
       _isLoading = false;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -22,7 +23,8 @@ class ClassroomHubScreen extends StatefulWidget {
   State<ClassroomHubScreen> createState() => _ClassroomHubScreenState();
 }
 
-class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTickerProviderStateMixin {
+class _ClassroomHubScreenState extends State<ClassroomHubScreen>
+    with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final ApiService _apiService = ApiService();
 
@@ -33,14 +35,27 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
   bool _loading = true;
   String? _error;
   String _searchQuery = '';
+  Timer? _studentTodoRefreshTimer;
 
   @override
   void initState() {
     super.initState();
     // 4 tabs: Classes, To-do, Live Classes, Discover
-    final startIdx = (widget.initialIndex >= 0 && widget.initialIndex < 4) ? widget.initialIndex : 0;
-    _tabController = TabController(length: 4, vsync: this, initialIndex: startIdx);
+    final startIdx = (widget.initialIndex >= 0 && widget.initialIndex < 4)
+        ? widget.initialIndex
+        : 0;
+    _tabController = TabController(
+      length: 4,
+      vsync: this,
+      initialIndex: startIdx,
+    );
     _loadAllData();
+    if (widget.userRole == 'student') {
+      _studentTodoRefreshTimer = Timer.periodic(
+        const Duration(minutes: 1),
+        (_) => _refreshStudentTodo(),
+      );
+    }
   }
 
   @override
@@ -55,8 +70,18 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
 
   @override
   void dispose() {
+    _studentTodoRefreshTimer?.cancel();
     _tabController.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshStudentTodo() async {
+    try {
+      final todo = await _apiService.getStudentTodoList();
+      if (mounted) setState(() => _todoData = todo);
+    } catch (_) {
+      // Keep the last successful assignment list visible if the network is unavailable.
+    }
   }
 
   Future<void> _loadAllData() async {
@@ -71,7 +96,10 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
         _apiService.getClassrooms(),
         _apiService.searchPublicClassrooms(query: _searchQuery),
         _apiService.getUpcomingLiveClasses(),
-        if (isStudent) _apiService.getStudentTodoList() else Future.value(<String, dynamic>{}),
+        if (isStudent)
+          _apiService.getStudentTodoList()
+        else
+          Future.value(<String, dynamic>{}),
       ]);
 
       if (!mounted) return;
@@ -101,7 +129,10 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
           children: [
             Icon(Icons.meeting_room_outlined, color: AppColors.primary),
             SizedBox(width: 10),
-            Text('Join Classroom', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            Text(
+              'Join Classroom',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            ),
           ],
         ),
         content: Column(
@@ -116,7 +147,11 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
               ),
               child: const Row(
                 children: [
-                  Icon(Icons.info_outline, size: 18, color: AppColors.textMuted),
+                  Icon(
+                    Icons.info_outline,
+                    size: 18,
+                    color: AppColors.textMuted,
+                  ),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -136,7 +171,9 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                 hintText: 'e.g. 7XK9MP',
                 helperText: 'Use letters and numbers with no spaces',
                 prefixIcon: const Icon(Icons.vpn_key),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
             ),
           ],
@@ -150,7 +187,9 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
             onPressed: () async {
               final code = codeController.text.trim();
@@ -206,12 +245,17 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           title: const Row(
             children: [
               Icon(Icons.add_business_outlined, color: AppColors.primary),
               SizedBox(width: 10),
-              Text('Create Classroom', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              Text(
+                'Create Classroom',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+              ),
             ],
           ),
           content: SizedBox(
@@ -226,7 +270,9 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                     decoration: InputDecoration(
                       labelText: 'Class Name (required)',
                       hintText: 'e.g. Advanced Operating Systems',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -238,7 +284,9 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                           decoration: InputDecoration(
                             labelText: 'Section',
                             hintText: 'e.g. Batch A / 2026',
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                         ),
                       ),
@@ -249,7 +297,9 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                           decoration: InputDecoration(
                             labelText: 'Room',
                             hintText: 'e.g. Lab 3 / Online',
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                         ),
                       ),
@@ -261,7 +311,9 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                     decoration: InputDecoration(
                       labelText: 'Subject',
                       hintText: 'e.g. Computer Science',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -271,11 +323,16 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                     decoration: InputDecoration(
                       labelText: 'Description',
                       hintText: 'Course overview and learning goals...',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
-                  const Text('Classroom Theme Color:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  const Text(
+                    'Classroom Theme Color:',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: colors.map((hex) {
@@ -290,9 +347,17 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                           decoration: BoxDecoration(
                             color: c,
                             shape: BoxShape.circle,
-                            border: isSel ? Border.all(color: Colors.black, width: 2.5) : null,
+                            border: isSel
+                                ? Border.all(color: Colors.black, width: 2.5)
+                                : null,
                           ),
-                          child: isSel ? const Icon(Icons.check, color: Colors.white, size: 18) : null,
+                          child: isSel
+                              ? const Icon(
+                                  Icons.check,
+                                  color: Colors.white,
+                                  size: 18,
+                                )
+                              : null,
                         ),
                       );
                     }).toList(),
@@ -300,17 +365,31 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                   const SizedBox(height: 14),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Make Publicly Discoverable', style: TextStyle(fontSize: 13)),
-                    subtitle: const Text('Visible in public catalog for all students', style: TextStyle(fontSize: 11)),
+                    title: const Text(
+                      'Make Publicly Discoverable',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Visible in public catalog for all students',
+                      style: TextStyle(fontSize: 11),
+                    ),
                     value: isPublic,
-                    onChanged: (val) => setDlgState(() => isPublic = val ?? false),
+                    onChanged: (val) =>
+                        setDlgState(() => isPublic = val ?? false),
                   ),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Require Teacher Approval', style: TextStyle(fontSize: 13)),
-                    subtitle: const Text('Hold new student enrollment requests in approval queue', style: TextStyle(fontSize: 11)),
+                    title: const Text(
+                      'Require Teacher Approval',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Hold new student enrollment requests in approval queue',
+                      style: TextStyle(fontSize: 11),
+                    ),
                     value: requiresApproval,
-                    onChanged: (val) => setDlgState(() => requiresApproval = val ?? false),
+                    onChanged: (val) =>
+                        setDlgState(() => requiresApproval = val ?? false),
                   ),
                 ],
               ),
@@ -325,7 +404,9 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
               onPressed: () async {
                 final name = nameController.text.trim();
@@ -344,13 +425,21 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                   });
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Classroom created successfully!'), backgroundColor: Colors.green),
+                    const SnackBar(
+                      content: Text('Classroom created successfully!'),
+                      backgroundColor: Colors.green,
+                    ),
                   );
                   _loadAllData();
                 } catch (e) {
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')), backgroundColor: Colors.red),
+                    SnackBar(
+                      content: Text(
+                        e.toString().replaceFirst('Exception: ', ''),
+                      ),
+                      backgroundColor: Colors.red,
+                    ),
                   );
                 }
               },
@@ -387,7 +476,8 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
 
   @override
   Widget build(BuildContext context) {
-    final isTeacherOrAdmin = widget.userRole == 'teacher' || widget.userRole == 'admin';
+    final isTeacherOrAdmin =
+        widget.userRole == 'teacher' || widget.userRole == 'admin';
 
     return Container(
       color: const Color(0xFFF8FAFC),
@@ -417,8 +507,13 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                         text: 'Classes (${_myClassrooms.length})',
                       ),
                       Tab(
-                        icon: const Icon(Icons.assignment_turned_in_outlined, size: 18),
-                        text: widget.userRole == 'student' ? 'To-do' : 'To Review',
+                        icon: const Icon(
+                          Icons.assignment_turned_in_outlined,
+                          size: 18,
+                        ),
+                        text: widget.userRole == 'student'
+                            ? 'To-do'
+                            : 'To Review',
                       ),
                       Tab(
                         icon: const Icon(Icons.video_call_outlined, size: 18),
@@ -432,7 +527,11 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.refresh, color: AppColors.textMain, size: 20),
+                  icon: const Icon(
+                    Icons.refresh,
+                    color: AppColors.textMain,
+                    size: 20,
+                  ),
                   tooltip: 'Refresh',
                   onPressed: _loadAllData,
                 ),
@@ -443,8 +542,13 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.primary,
                     side: const BorderSide(color: AppColors.primary),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
                   ),
                   onPressed: _showJoinClassDialog,
                 ),
@@ -456,8 +560,13 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primary,
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                     ),
                     onPressed: _showCreateClassDialog,
                   ),
@@ -471,27 +580,37 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.error_outline, color: Colors.red, size: 48),
-                            const SizedBox(height: 12),
-                            Text(_error!, style: const TextStyle(color: Colors.red)),
-                            const SizedBox(height: 16),
-                            ElevatedButton(onPressed: _loadAllData, child: const Text('Retry')),
-                          ],
+                ? Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          color: Colors.red,
+                          size: 48,
                         ),
-                      )
-                    : TabBarView(
-                        controller: _tabController,
-                        children: [
-                          _buildMyClassesTab(),
-                          _buildTodoTab(),
-                          _buildLiveClassesTab(),
-                          _buildDiscoverTab(),
-                        ],
-                      ),
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          style: const TextStyle(color: Colors.red),
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          onPressed: _loadAllData,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  )
+                : TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _buildMyClassesTab(),
+                      _buildTodoTab(),
+                      _buildLiveClassesTab(),
+                      _buildDiscoverTab(),
+                    ],
+                  ),
           ),
         ],
       ),
@@ -513,12 +632,20 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                   color: Colors.blue.shade50,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.school_outlined, size: 64, color: AppColors.primary),
+                child: const Icon(
+                  Icons.school_outlined,
+                  size: 64,
+                  color: AppColors.primary,
+                ),
               ),
               const SizedBox(height: 20),
               const Text(
                 'Don’t see your existing classes?',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textMain),
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textMain,
+                ),
               ),
               const SizedBox(height: 8),
               const Text(
@@ -535,7 +662,8 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                     label: const Text('Join with Code'),
                     onPressed: _showJoinClassDialog,
                   ),
-                  if (widget.userRole == 'teacher' || widget.userRole == 'admin') ...[
+                  if (widget.userRole == 'teacher' ||
+                      widget.userRole == 'admin') ...[
                     const SizedBox(width: 16),
                     ElevatedButton.icon(
                       icon: const Icon(Icons.add),
@@ -560,8 +688,8 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
         final crossAxisCount = constraints.maxWidth > 1100
             ? 3
             : constraints.maxWidth > 700
-                ? 2
-                : 1;
+            ? 2
+            : 1;
 
         return GridView.builder(
           padding: const EdgeInsets.all(24),
@@ -631,14 +759,21 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                             ),
                           ),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: 0.25),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Text(
                               myRole,
-                              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ],
@@ -646,12 +781,18 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                       const SizedBox(height: 4),
                       Text(
                         '${c['subject'] ?? ''} ${c['section'] != null && c['section'].toString().isNotEmpty ? '• ${c['section']}' : ''}',
-                        style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 12),
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          fontSize: 12,
+                        ),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         'Instructor: $creatorName',
-                        style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 11),
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 11,
+                        ),
                       ),
                     ],
                   ),
@@ -665,8 +806,13 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                         radius: 18,
                         backgroundColor: themeColor,
                         child: Text(
-                          creatorName.isNotEmpty ? creatorName[0].toUpperCase() : 'T',
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                          creatorName.isNotEmpty
+                              ? creatorName[0].toUpperCase()
+                              : 'T',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ),
@@ -684,10 +830,14 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      c['description'] != null && c['description'].toString().isNotEmpty
+                      c['description'] != null &&
+                              c['description'].toString().isNotEmpty
                           ? c['description']
                           : 'Participate in live Google Meet classes, submit coursework, and access lecture resources.',
-                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textMuted,
+                      ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -698,33 +848,62 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                       children: [
                         Row(
                           children: [
-                            const Icon(Icons.people_outline, size: 16, color: AppColors.textMuted),
+                            const Icon(
+                              Icons.people_outline,
+                              size: 16,
+                              color: AppColors.textMuted,
+                            ),
                             const SizedBox(width: 4),
-                            Text('$studentCount students', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                            Text(
+                              '$studentCount students',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
                           ],
                         ),
                         if (invitationCode.isNotEmpty)
                           InkWell(
                             onTap: () {
-                              Clipboard.setData(ClipboardData(text: invitationCode));
+                              Clipboard.setData(
+                                ClipboardData(text: invitationCode),
+                              );
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Class code $invitationCode copied!')),
+                                SnackBar(
+                                  content: Text(
+                                    'Class code $invitationCode copied!',
+                                  ),
+                                ),
                               );
                             },
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFF1F5F9),
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: const Color(0xFFCBD5E1)),
+                                border: Border.all(
+                                  color: const Color(0xFFCBD5E1),
+                                ),
                               ),
                               child: Row(
                                 children: [
-                                  const Icon(Icons.copy, size: 12, color: AppColors.primary),
+                                  const Icon(
+                                    Icons.copy,
+                                    size: 12,
+                                    color: AppColors.primary,
+                                  ),
                                   const SizedBox(width: 4),
                                   Text(
                                     invitationCode,
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.primary,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -744,9 +923,12 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
 
   // Google Classroom To-do View
   Widget _buildTodoTab() {
-    final assignedList = (_todoData?['assigned'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    final missingList = (_todoData?['missing'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    final doneList = (_todoData?['done'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    final assignedList =
+        (_todoData?['assigned'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    final missingList =
+        (_todoData?['missing'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    final doneList =
+        (_todoData?['done'] as List?)?.cast<Map<String, dynamic>>() ?? [];
 
     return DefaultTabController(
       length: 3,
@@ -768,9 +950,22 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
           Expanded(
             child: TabBarView(
               children: [
-                _buildTodoList(assignedList, emptyMsg: 'Woohoo, no work due soon!', isMissing: false),
-                _buildTodoList(missingList, emptyMsg: 'No missing assignments. Great job staying on top of your work!', isMissing: true),
-                _buildTodoList(doneList, emptyMsg: 'No completed assignments yet.', isDone: true),
+                _buildTodoList(
+                  assignedList,
+                  emptyMsg: 'Woohoo, no work due soon!',
+                  isMissing: false,
+                ),
+                _buildTodoList(
+                  missingList,
+                  emptyMsg:
+                      'No missing assignments. Great job staying on top of your work!',
+                  isMissing: true,
+                ),
+                _buildTodoList(
+                  doneList,
+                  emptyMsg: 'No completed assignments yet.',
+                  isDone: true,
+                ),
               ],
             ),
           ),
@@ -779,7 +974,12 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
     );
   }
 
-  Widget _buildTodoList(List<Map<String, dynamic>> items, {required String emptyMsg, bool isMissing = false, bool isDone = false}) {
+  Widget _buildTodoList(
+    List<Map<String, dynamic>> items, {
+    required String emptyMsg,
+    bool isMissing = false,
+    bool isDone = false,
+  }) {
     if (items.isEmpty) {
       return Center(
         child: Padding(
@@ -787,9 +987,20 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(isDone ? Icons.task_alt : Icons.done_all, size: 54, color: isDone ? Colors.green : AppColors.textMuted),
+              Icon(
+                isDone ? Icons.task_alt : Icons.done_all,
+                size: 54,
+                color: isDone ? Colors.green : AppColors.textMuted,
+              ),
               const SizedBox(height: 12),
-              Text(emptyMsg, style: const TextStyle(fontSize: 14, color: AppColors.textMuted), textAlign: TextAlign.center),
+              Text(
+                emptyMsg,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: AppColors.textMuted,
+                ),
+                textAlign: TextAlign.center,
+              ),
             ],
           ),
         ),
@@ -803,7 +1014,9 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
         final a = items[idx];
         final classroomName = a['classroomName'] ?? 'Classroom';
         final themeColorHex = a['classroomThemeColor'] as String? ?? '#1967d2';
-        final themeColor = Color(int.parse(themeColorHex.replaceFirst('#', '0xff')));
+        final themeColor = Color(
+          int.parse(themeColorHex.replaceFirst('#', '0xff')),
+        );
         final title = a['title'] ?? 'Assignment';
         final dueDate = a['dueDate'];
         final score = a['myScore'];
@@ -813,7 +1026,8 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
         if (dueDate != null) {
           try {
             final dt = DateTime.parse(dueDate.toString());
-            dueFormatted = 'Due ${dt.day}/${dt.month} at ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+            dueFormatted =
+                'Due ${dt.day}/${dt.month} at ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
           } catch (_) {
             dueFormatted = 'Due $dueDate';
           }
@@ -821,7 +1035,9 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
 
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           child: ListTile(
             onTap: () {
               Navigator.push(
@@ -839,7 +1055,10 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
               backgroundColor: themeColor.withValues(alpha: 0.15),
               child: Icon(Icons.assignment, color: themeColor),
             ),
-            title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            title: Text(
+              title,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            ),
             subtitle: Text(
               '$classroomName • $dueFormatted',
               style: TextStyle(
@@ -854,7 +1073,10 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                 if (isDone && score != null)
                   Container(
                     margin: const EdgeInsets.only(right: 8),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.purple.shade50,
                       borderRadius: BorderRadius.circular(6),
@@ -862,7 +1084,11 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                     ),
                     child: Text(
                       '$score / $points',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.purple.shade900),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.purple.shade900,
+                      ),
                     ),
                   ),
                 const Icon(Icons.chevron_right, color: AppColors.textMuted),
@@ -889,12 +1115,20 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                   color: Colors.green.shade50,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.video_call_outlined, size: 64, color: Colors.green),
+                child: const Icon(
+                  Icons.video_call_outlined,
+                  size: 64,
+                  color: Colors.green,
+                ),
               ),
               const SizedBox(height: 20),
               const Text(
                 'No Upcoming Live Classes',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textMain),
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textMain,
+                ),
               ),
               const SizedBox(height: 8),
               const Text(
@@ -921,7 +1155,9 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
           elevation: isLiveNow ? 3 : 1,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: isLiveNow ? const BorderSide(color: Colors.green, width: 2) : BorderSide.none,
+            side: isLiveNow
+                ? const BorderSide(color: Colors.green, width: 2)
+                : BorderSide.none,
           ),
           child: Padding(
             padding: const EdgeInsets.all(18),
@@ -930,12 +1166,16 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: isLiveNow ? Colors.green.shade100 : const Color(0xFFE8F0FE),
+                    color: isLiveNow
+                        ? Colors.green.shade100
+                        : const Color(0xFFE8F0FE),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
                     Icons.video_camera_front,
-                    color: isLiveNow ? Colors.green.shade800 : AppColors.primary,
+                    color: isLiveNow
+                        ? Colors.green.shade800
+                        : AppColors.primary,
                     size: 28,
                   ),
                 ),
@@ -949,28 +1189,48 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                           if (isLiveNow)
                             Container(
                               margin: const EdgeInsets.only(right: 8),
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
                                 color: Colors.green,
                                 borderRadius: BorderRadius.circular(4),
                               ),
-                              child: const Text('LIVE NOW', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold)),
+                              child: const Text(
+                                'LIVE NOW',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ),
                           Text(
                             lc['title'] ?? 'Live Online Class',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.textMain),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                              color: AppColors.textMain,
+                            ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'Class: ${lc['classroomName'] ?? ''} • Instructor: ${lc['hostName'] ?? ''}',
-                        style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textMuted,
+                        ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'Time: ${lc['startTime']} - ${lc['endTime']}',
-                        style: const TextStyle(fontSize: 11, color: AppColors.textLight),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textLight,
+                        ),
                       ),
                     ],
                   ),
@@ -979,26 +1239,39 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                   icon: const Icon(Icons.open_in_new, size: 16),
                   label: Text(isLiveNow ? 'Join Meet Now' : 'Join Link'),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: isLiveNow ? Colors.green : AppColors.primary,
+                    backgroundColor: isLiveNow
+                        ? Colors.green
+                        : AppColors.primary,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                   onPressed: () async {
                     try {
-                      final joinRes = await _apiService.joinLiveClass(lc['id'].toString());
+                      final joinRes = await _apiService.joinLiveClass(
+                        lc['id'].toString(),
+                      );
                       final link = joinRes['meetLink'] ?? meetLink;
                       _launchUrl(link);
                       if (!mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Attendance recorded! Opening Google Meet...'),
+                          content: Text(
+                            'Attendance recorded! Opening Google Meet...',
+                          ),
                           backgroundColor: Colors.green,
                         ),
                       );
                     } catch (e) {
                       if (!mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')), backgroundColor: Colors.red),
+                        SnackBar(
+                          content: Text(
+                            e.toString().replaceFirst('Exception: ', ''),
+                          ),
+                          backgroundColor: Colors.red,
+                        ),
                       );
                     }
                   },
@@ -1019,13 +1292,16 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
           padding: const EdgeInsets.all(16),
           child: TextField(
             decoration: InputDecoration(
-              hintText: 'Search public classrooms by subject, title or keyword...',
+              hintText:
+                  'Search public classrooms by subject, title or keyword...',
               prefixIcon: const Icon(Icons.search),
               suffixIcon: IconButton(
                 icon: const Icon(Icons.arrow_forward),
                 onPressed: _loadAllData,
               ),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
               filled: true,
               fillColor: Colors.white,
             ),
@@ -1036,7 +1312,10 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
         Expanded(
           child: _publicClassrooms.isEmpty
               ? const Center(
-                  child: Text('No public classrooms match your search query.', style: TextStyle(color: AppColors.textMuted)),
+                  child: Text(
+                    'No public classrooms match your search query.',
+                    style: TextStyle(color: AppColors.textMuted),
+                  ),
                 )
               : ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1045,16 +1324,26 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                     final c = _publicClassrooms[idx];
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                       child: ListTile(
                         leading: CircleAvatar(
                           backgroundColor: AppColors.primary,
                           child: Text(
-                            (c['name'] as String? ?? 'C').substring(0, 1).toUpperCase(),
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                            (c['name'] as String? ?? 'C')
+                                .substring(0, 1)
+                                .toUpperCase(),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
-                        title: Text(c['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        title: Text(
+                          c['name'] ?? '',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
                         subtitle: Text(
                           '${c['subject'] ?? ''} • Instructor: ${c['creatorName'] ?? ''}\n${c['description'] ?? ''}',
                           maxLines: 2,
@@ -1064,7 +1353,9 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primary,
                             foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                           onPressed: () async {
                             final code = c['invitationCode'] as String? ?? '';
@@ -1073,13 +1364,24 @@ class _ClassroomHubScreenState extends State<ClassroomHubScreen> with SingleTick
                               final res = await _apiService.joinClassroom(code);
                               if (!mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(res['message'] ?? 'Enrolled!'), backgroundColor: Colors.green),
+                                SnackBar(
+                                  content: Text(res['message'] ?? 'Enrolled!'),
+                                  backgroundColor: Colors.green,
+                                ),
                               );
                               _loadAllData();
                             } catch (e) {
                               if (!mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')), backgroundColor: Colors.red),
+                                SnackBar(
+                                  content: Text(
+                                    e.toString().replaceFirst(
+                                      'Exception: ',
+                                      '',
+                                    ),
+                                  ),
+                                  backgroundColor: Colors.red,
+                                ),
                               );
                             }
                           },
