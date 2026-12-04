@@ -164,7 +164,10 @@ class _StudentsCrudScreenState extends State<StudentsCrudScreen> {
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      Expanded(child: TextFormField(controller: _rollController, decoration: const InputDecoration(labelText: 'Roll Number'))),
+                      if (_editingId != null)
+                        Expanded(child: TextFormField(controller: _rollController, readOnly: true, decoration: const InputDecoration(labelText: 'Assigned Student ID')))
+                      else
+                        const Expanded(child: Text('Student ID is generated automatically for this institute.', style: TextStyle(color: AppColors.textMuted))),
                       const SizedBox(width: 12),
                       Expanded(child: TextFormField(controller: _classController, decoration: const InputDecoration(labelText: 'Class / Course'))),
                     ],

@@ -8,10 +8,12 @@ class AuthProvider with ChangeNotifier {
   UserModel? _currentUser;
   bool _isLoading = false;
   String? _errorMessage;
+  String? _registrationNotice;
 
   UserModel? get currentUser => _currentUser;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+  String? get registrationNotice => _registrationNotice;
 
   bool get isAuthenticated => _currentUser != null;
   bool get isInstitute => _currentUser?.role == 'institute';
@@ -149,11 +151,17 @@ class AuthProvider with ChangeNotifier {
   Future<bool> registerTeacher(Map<String, dynamic> data) async {
     _isLoading = true;
     _errorMessage = null;
+    _registrationNotice = null;
     notifyListeners();
     try {
       final res = await _apiService.registerTeacher(data);
       if (res['user'] != null) {
         _currentUser = UserModel.fromJson(res['user']);
+        notifyListeners();
+        return true;
+      }
+      if (res['success'] == true) {
+        _registrationNotice = res['message']?.toString() ?? 'Faculty registration submitted.';
         notifyListeners();
         return true;
       }

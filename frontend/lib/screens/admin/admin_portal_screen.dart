@@ -39,57 +39,19 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
   // Form Controllers for Student
   final _studentNameController = TextEditingController();
   final _studentEmailController = TextEditingController();
-  final _studentRollController = TextEditingController();
-  final _studentClassController = TextEditingController(text: 'BCA - Sem 3');
+  final _studentClassController = TextEditingController();
   final _studentPhoneController = TextEditingController();
   final _studentPasswordController = TextEditingController();
 
   // Form Controllers for Instructor
   final _instructorNameController = TextEditingController();
   final _instructorEmailController = TextEditingController();
-  final _instructorIdController = TextEditingController();
-  final _instructorDeptController = TextEditingController(
-    text: 'Computer Science',
-  );
-  final _instructorDesignationController = TextEditingController(
-    text: 'Assistant Professor',
-  );
+  final _instructorDeptController = TextEditingController();
+  final _instructorDesignationController = TextEditingController();
   final _instructorPhoneController = TextEditingController();
   final _instructorPasswordController = TextEditingController();
 
   // Form Controllers for Exam
-  final _examTitleController = TextEditingController();
-  final _examDateController = TextEditingController(text: 'May 15, 2025');
-  final _examRoomController = TextEditingController(text: 'Hall 101');
-  final _examDurationController = TextEditingController(text: '180');
-
-  final List<Map<String, dynamic>> _examTimetable = [
-    {
-      'title': 'Database Management Systems',
-      'code': 'CS-301',
-      'date': 'May 10, 2025',
-      'time': '09:00 AM - 12:00 PM',
-      'room': 'Hall 101',
-      'invigilator': 'Dr. Amit Sharma',
-    },
-    {
-      'title': 'Data Structures & Algorithms',
-      'code': 'CS-302',
-      'date': 'May 13, 2025',
-      'time': '09:00 AM - 12:00 PM',
-      'room': 'Hall 202',
-      'invigilator': 'Prof. Rajesh Gupta',
-    },
-    {
-      'title': 'Operating Systems Architecture',
-      'code': 'CS-303',
-      'date': 'May 16, 2025',
-      'time': '09:00 AM - 12:00 PM',
-      'room': 'Hall 105',
-      'invigilator': 'Prof. Sunita Rao',
-    },
-  ];
-
   List<Map<String, dynamic>> _onlineExamsAdmin = [];
   bool _loadingOnlineExams = false;
 
@@ -183,21 +145,15 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
   void dispose() {
     _studentNameController.dispose();
     _studentEmailController.dispose();
-    _studentRollController.dispose();
     _studentClassController.dispose();
     _studentPhoneController.dispose();
     _studentPasswordController.dispose();
     _instructorNameController.dispose();
     _instructorEmailController.dispose();
-    _instructorIdController.dispose();
     _instructorDeptController.dispose();
     _instructorDesignationController.dispose();
     _instructorPhoneController.dispose();
     _instructorPasswordController.dispose();
-    _examTitleController.dispose();
-    _examDateController.dispose();
-    _examRoomController.dispose();
-    _examDurationController.dispose();
     super.dispose();
   }
 
@@ -286,11 +242,6 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
         'id': 'exam-timetable',
         'title': 'Exam Timetable',
         'icon': Icons.assignment_outlined,
-      },
-      {
-        'id': 'create-exam',
-        'title': 'Schedule Exam',
-        'icon': Icons.post_add_outlined,
       },
       {
         'id': 'announcements',
@@ -395,7 +346,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        user?.name ?? 'Amit Kumar',
+                        user?.name ?? 'Administrator',
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 13,
@@ -404,8 +355,8 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      const Text(
-                        'System Administrator',
+                      Text(
+                        user?.designation ?? 'Administrator',
                         style: TextStyle(
                           fontSize: 11,
                           color: AppColors.adminPrimary,
@@ -550,7 +501,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      user?.instituteCode ?? 'INST-2025',
+                      user?.instituteCode ?? 'Not linked',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -602,8 +553,6 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
         return 'Institute-wide Lecture Schedule';
       case 'exam-timetable':
         return 'Master Examination Timetable';
-      case 'create-exam':
-        return 'Schedule New Assessment';
       case 'announcements':
         return 'Announcement Management';
       case 'leaves':
@@ -641,8 +590,6 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
         return _buildLectureScheduleScreen();
       case 'exam-timetable':
         return _buildExamTimetableScreen();
-      case 'create-exam':
-        return _buildCreateExamScreen();
       case 'announcements':
       case 'leaves':
         return PortalModulesScreen(
@@ -665,15 +612,12 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
 
   // 1. Dashboard Screen (Live data from /api/dashboard/admin)
   Widget _buildDashboardScreen() {
-    final studentProv = Provider.of<StudentProvider>(context);
-    final instructorProv = Provider.of<InstructorProvider>(context);
-
-    final totalStudents =
-        _dashboardStats?.totalStudents ?? studentProv.students.length;
-    final totalInstructors =
-        _dashboardStats?.totalInstructors ?? instructorProv.instructors.length;
-    final activeClasses = _dashboardStats?.activeClasses ?? 18;
-    final attendanceRate = _dashboardStats?.attendanceRate ?? 92.4;
+    final totalStudents = _dashboardStats?.totalStudents ?? 0;
+    final totalInstructors = _dashboardStats?.totalInstructors ?? 0;
+    final activeBatches = _dashboardStats?.activeBatches ?? 0;
+    final attendanceRate = _dashboardStats?.attendanceRate ?? 0.0;
+    final recentStudents = _dashboardStats?.recentStudents ?? const <StudentModel>[];
+    final recentInstructors = _dashboardStats?.recentInstructors ?? const <InstructorModel>[];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -697,17 +641,17 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                 value: '$totalInstructors',
                 icon: Icons.people,
                 color: AppColors.teacherPrimary,
-                subtitle: 'Active teaching staff',
+                subtitle: 'Active faculty in this institute',
               ),
             ),
             const SizedBox(width: 16),
             Expanded(
               child: MetricCard(
                 title: 'Active Batches',
-                value: '$activeClasses',
+                value: '$activeBatches',
                 icon: Icons.class_outlined,
                 color: AppColors.primary,
-                subtitle: 'Across 8 departments',
+                subtitle: 'Institute-wide batch count',
               ),
             ),
             const SizedBox(width: 16),
@@ -717,7 +661,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                 value: '${attendanceRate.toStringAsFixed(1)}%',
                 icon: Icons.fact_check,
                 color: AppColors.accentGreen,
-                subtitle: 'Campus-wide compliance',
+                subtitle: 'Recorded student attendance',
               ),
             ),
           ],
@@ -757,13 +701,13 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    if (studentProv.students.isEmpty)
+                    if (recentStudents.isEmpty)
                       const Text(
                         'No student records yet.',
                         style: TextStyle(color: AppColors.textMuted),
                       )
                     else
-                      ...studentProv.students
+                      ...recentStudents
                           .take(5)
                           .map(
                             (s) => ListTile(
@@ -836,13 +780,13 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    if (instructorProv.instructors.isEmpty)
+                    if (recentInstructors.isEmpty)
                       const Text(
                         'No faculty records yet.',
                         style: TextStyle(color: AppColors.textMuted),
                       )
                     else
-                      ...instructorProv.instructors
+                      ...recentInstructors
                           .take(5)
                           .map(
                             (i) => ListTile(
@@ -1109,15 +1053,10 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                   decoration: const InputDecoration(labelText: 'Email Address'),
                 ),
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: TextFormField(
-                  controller: _studentRollController,
-                  decoration: const InputDecoration(labelText: 'Roll Number'),
-                ),
-              ),
             ],
           ),
+          const SizedBox(height: 8),
+          const Text('A student ID will be generated automatically for this institute.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           const SizedBox(height: 14),
           Row(
             children: [
@@ -1151,13 +1090,12 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
             onPressed: () async {
               if (_studentNameController.text.trim().isEmpty ||
                   !_studentEmailController.text.trim().contains('@') ||
-                  _studentRollController.text.trim().isEmpty ||
                   _studentClassController.text.trim().isEmpty ||
                   _studentPasswordController.text.length < 8) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
+                  SnackBar(
                     content: Text(
-                      'Enter student name, valid email, roll number, class, and a password of at least 8 characters.',
+                      'Enter student name, valid email, class, and a password of at least 8 characters.',
                     ),
                   ),
                 );
@@ -1167,7 +1105,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                 id: '',
                 name: _studentNameController.text.trim(),
                 email: _studentEmailController.text.trim(),
-                rollNumber: _studentRollController.text.trim(),
+                rollNumber: '',
                 className: _studentClassController.text.trim(),
                 course: _studentClassController.text.trim(),
                 phone: _studentPhoneController.text.trim(),
@@ -1177,13 +1115,12 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
               if (ok && mounted) {
                 _studentNameController.clear();
                 _studentEmailController.clear();
-                _studentRollController.clear();
-                _studentClassController.text = 'BCA - Sem 3';
+                _studentClassController.clear();
                 _studentPhoneController.clear();
                 _studentPasswordController.clear();
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Student registered into backend database!'),
+                  SnackBar(
+                    content: Text('Student ID ${studentProv.students.first.rollNumber} created.'),
                     backgroundColor: AppColors.success,
                   ),
                 );
@@ -1248,13 +1185,15 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
           _buildInfoRow('Email Address', s.email),
           _buildInfoRow(
             'Course & Semester',
-            '${s.course} (${s.semester ?? "Sem 1"})',
+            s.semester == null || s.semester!.isEmpty
+                ? s.course
+                : '${s.course} (${s.semester})',
           ),
-          _buildInfoRow('Phone', s.phone ?? 'N/A'),
-          _buildInfoRow('Father / Guardian', s.fatherName ?? 'Guardian'),
+          _buildInfoRow('Phone', s.phone ?? 'Not provided'),
+          _buildInfoRow('Father / Guardian', s.fatherName ?? 'Not provided'),
           _buildInfoRow(
             'Campus Affiliation',
-            s.instituteName ?? 'Apex Institute of Technology',
+            s.instituteName ?? 'Not linked',
           ),
           _buildInfoRow('Status', s.status ?? 'Active'),
         ],
@@ -1469,46 +1408,25 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
 
   // 6. Instructor Tracking
   Widget _buildInstructorTrackingScreen() {
+    final instructors = Provider.of<InstructorProvider>(context).instructors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildAdminPageHeader(
           eyebrow: 'FACULTY MANAGEMENT',
           title: 'Faculty workload',
-          subtitle:
-              'Review teaching hours, course assignments, and faculty feedback.',
+          subtitle: 'Institute faculty and registration status.',
           icon: Icons.groups_2_outlined,
-          tag: 'WEEKLY OVERVIEW',
+          tag: 'FACULTY DIRECTORY',
         ),
         const SizedBox(height: 16),
         _buildAdminMetrics([
-          const _AdminMetric(
-            'Faculty tracked',
-            '03',
-            'Across active departments',
+          _AdminMetric(
+            'Faculty members',
+            '${instructors.length}',
+            'In this institute',
             Icons.people_alt_outlined,
             AppColors.adminPrimary,
-          ),
-          const _AdminMetric(
-            'Teaching hours',
-            '54',
-            'Hours scheduled per week',
-            Icons.schedule_outlined,
-            AppColors.primary,
-          ),
-          const _AdminMetric(
-            'Course assignments',
-            '11',
-            'Across all faculty',
-            Icons.menu_book_outlined,
-            AppColors.accentTeal,
-          ),
-          const _AdminMetric(
-            'Average rating',
-            '4.8',
-            'Student evaluation score',
-            Icons.star_outline_rounded,
-            AppColors.accentOrange,
           ),
         ]),
         const SizedBox(height: 16),
@@ -1517,40 +1435,36 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildAdminPanelHeading(
-                'Faculty snapshots',
-                'Workload and performance at a glance',
+                'Faculty roster',
+                'Current institute records',
                 trailing: _buildAdminStatusPill(
-                  '3 faculty',
+                  '${instructors.length} faculty',
                   AppColors.adminPrimary,
                 ),
               ),
               const SizedBox(height: 16),
-              _buildFacultyWorkloadRow(
-                name: 'Dr. Amit Sharma',
-                department: 'Computer Science',
-                hours: 18,
-                courses: 4,
-                rating: '4.8',
-                color: AppColors.adminPrimary,
-              ),
-              const SizedBox(height: 12),
-              _buildFacultyWorkloadRow(
-                name: 'Prof. Sunita Rao',
-                department: 'Information Technology',
-                hours: 16,
-                courses: 3,
-                rating: '4.9',
-                color: AppColors.accentTeal,
-              ),
-              const SizedBox(height: 12),
-              _buildFacultyWorkloadRow(
-                name: 'Prof. Rajesh Gupta',
-                department: 'Mathematics',
-                hours: 20,
-                courses: 4,
-                rating: '4.7',
-                color: AppColors.accentPurple,
-              ),
+              if (instructors.isEmpty)
+                const Text('No faculty records yet.', style: TextStyle(color: AppColors.textMuted))
+              else
+                ...instructors.map(
+                  (instructor) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      backgroundColor: AppColors.teacherPrimary.withValues(alpha: 0.15),
+                      child: Text(
+                        instructor.name.isNotEmpty ? instructor.name[0].toUpperCase() : 'F',
+                        style: const TextStyle(color: AppColors.teacherPrimary, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    title: Text(instructor.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text('${instructor.department} • ${instructor.designation}'),
+                    trailing: StatusBadge(
+                      label: instructor.status ?? 'Active',
+                      status: instructor.status ?? 'active',
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -1597,15 +1511,10 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: TextFormField(
-                  controller: _instructorIdController,
-                  decoration: const InputDecoration(labelText: 'Instructor ID'),
-                ),
-              ),
             ],
           ),
+          const SizedBox(height: 8),
+          const Text('A faculty ID will be generated automatically for this institute.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           const SizedBox(height: 14),
           Row(
             children: [
@@ -1657,7 +1566,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                 id: '',
                 name: _instructorNameController.text.trim(),
                 email: _instructorEmailController.text.trim(),
-                instructorId: _instructorIdController.text.trim(),
+                instructorId: '',
                 department: _instructorDeptController.text.trim(),
                 designation: _instructorDesignationController.text.trim(),
                 phone: _instructorPhoneController.text.trim(),
@@ -1667,14 +1576,13 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
               if (ok && mounted) {
                 _instructorNameController.clear();
                 _instructorEmailController.clear();
-                _instructorIdController.clear();
-                _instructorDeptController.text = 'Computer Science';
-                _instructorDesignationController.text = 'Assistant Professor';
+                _instructorDeptController.clear();
+                _instructorDesignationController.clear();
                 _instructorPhoneController.clear();
                 _instructorPasswordController.clear();
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Faculty member saved to database!'),
+                  SnackBar(
+                    content: Text('Faculty ID ${instructorProv.instructors.first.instructorId} created.'),
                     backgroundColor: AppColors.success,
                   ),
                 );
@@ -1709,90 +1617,13 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
         _buildAdminPageHeader(
           eyebrow: 'ACADEMIC OPERATIONS',
           title: 'Academic planning',
-          subtitle:
-              'Coordinate semester dates, assessments, and key academic milestones.',
+          subtitle: 'Academic milestones configured for this institute.',
           icon: Icons.calendar_month_outlined,
-          tag: '2025–2026',
+          tag: 'ACADEMIC PLAN',
         ),
         const SizedBox(height: 16),
-        _buildAdminMetrics([
-          const _AdminMetric(
-            'Key milestones',
-            '04',
-            'In this semester plan',
-            Icons.flag_outlined,
-            AppColors.adminPrimary,
-          ),
-          const _AdminMetric(
-            'Assessment windows',
-            '02',
-            'Mid-term and final exams',
-            Icons.fact_check_outlined,
-            AppColors.accentOrange,
-          ),
-          const _AdminMetric(
-            'Semester begins',
-            'Jan 15',
-            'First planned milestone',
-            Icons.play_circle_outline,
-            AppColors.accentTeal,
-          ),
-          const _AdminMetric(
-            'Grade publication',
-            'Jul 15',
-            'Academic grade cards',
-            Icons.school_outlined,
-            AppColors.accentPurple,
-          ),
-        ]),
-        const SizedBox(height: 16),
         _buildAdminPanel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildAdminPanelHeading(
-                'Semester timeline',
-                'Academic year 2025–2026',
-                trailing: _buildAdminStatusPill(
-                  '4 milestones',
-                  AppColors.adminPrimary,
-                ),
-              ),
-              const SizedBox(height: 20),
-              _buildAcademicMilestone(
-                date: 'JAN 15, 2025',
-                title: 'Semester begins',
-                subtitle: 'Classes commence for the new semester.',
-                icon: Icons.play_arrow_rounded,
-                color: AppColors.adminPrimary,
-                isLast: false,
-              ),
-              _buildAcademicMilestone(
-                date: 'MAY 05 – MAY 16, 2025',
-                title: 'Mid-term examination window',
-                subtitle: 'Assessment period across academic programs.',
-                icon: Icons.edit_note_rounded,
-                color: AppColors.accentOrange,
-                isLast: false,
-              ),
-              _buildAcademicMilestone(
-                date: 'JUN 20 – JUL 05, 2025',
-                title: 'Final semester examination window',
-                subtitle: 'End-of-semester examinations and evaluations.',
-                icon: Icons.assignment_turned_in_outlined,
-                color: AppColors.accentTeal,
-                isLast: false,
-              ),
-              _buildAcademicMilestone(
-                date: 'JUL 15, 2025',
-                title: 'Grade cards published',
-                subtitle: 'Academic results become available to students.',
-                icon: Icons.workspace_premium_outlined,
-                color: AppColors.accentPurple,
-                isLast: true,
-              ),
-            ],
-          ),
+          child: const Text('No academic milestones are configured for this institute.', style: TextStyle(color: AppColors.textMuted)),
         ),
       ],
     );
@@ -1800,6 +1631,9 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
 
   // 9. Lecture Schedule
   Widget _buildLectureScheduleScreen() {
+    final classes = _dashboardStats?.classes ?? const <Map<String, dynamic>>[];
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final todayCount = classes.where((item) => item['classDate']?.toString() == today).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1807,40 +1641,20 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
           eyebrow: 'CAMPUS OPERATIONS',
           title: 'Lecture schedule',
           subtitle:
-              'A clear view of scheduled lectures, labs, and learning spaces.',
+              'Classes scheduled for this institute.',
           icon: Icons.calendar_view_week_outlined,
-          tag: 'MASTER TIMETABLE',
+          tag: 'CLASS SCHEDULE',
         ),
         const SizedBox(height: 16),
         _buildAdminMetrics([
-          const _AdminMetric(
-            'Sessions today',
-            '04',
-            'Lectures and lab sessions',
+          _AdminMetric(
+            'Classes today',
+            '$todayCount',
+            'From institute class records',
             Icons.event_note_outlined,
             AppColors.adminPrimary,
           ),
-          const _AdminMetric(
-            'Lecture halls',
-            '02',
-            'Rooms in the schedule',
-            Icons.meeting_room_outlined,
-            AppColors.primary,
-          ),
-          const _AdminMetric(
-            'Laboratories',
-            '02',
-            'Practical sessions',
-            Icons.science_outlined,
-            AppColors.accentTeal,
-          ),
-          const _AdminMetric(
-            'First session',
-            '09:00',
-            'Morning start time',
-            Icons.access_time_rounded,
-            AppColors.accentOrange,
-          ),
+          _AdminMetric('Scheduled classes', '${classes.length}', 'Across this institute', Icons.class_outlined, AppColors.primary),
         ]),
         const SizedBox(height: 16),
         _buildAdminPanel(
@@ -1848,45 +1662,28 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildAdminPanelHeading(
-                'Institute master timetable',
-                'All lecture halls and laboratory sessions',
+                'Institute classes',
+                'Classes loaded from the institute dashboard API',
                 trailing: _buildAdminStatusPill(
-                  '4 sessions',
+                  '${classes.length} classes',
                   AppColors.adminPrimary,
                 ),
               ),
               const SizedBox(height: 16),
-              _buildLectureSession(
-                time: '09:00 AM',
-                title: 'Advanced Software Engineering',
-                cohort: 'MCA · Semester 1',
-                room: 'Hall 101',
-                isLab: false,
-              ),
-              const SizedBox(height: 12),
-              _buildLectureSession(
-                time: '10:00 AM',
-                title: 'Database Systems',
-                cohort: 'BCA · Semester 3',
-                room: 'Hall 302',
-                isLab: false,
-              ),
-              const SizedBox(height: 12),
-              _buildLectureSession(
-                time: '11:00 AM',
-                title: 'Data Structures Lab Session',
-                cohort: 'Practical session',
-                room: 'Computer Lab 1',
-                isLab: true,
-              ),
-              const SizedBox(height: 12),
-              _buildLectureSession(
-                time: '01:00 PM',
-                title: 'Database Normalization Practicals',
-                cohort: 'Practical session',
-                room: 'Computer Lab 2',
-                isLab: true,
-              ),
+              if (classes.isEmpty)
+                const Text('No classes are scheduled.', style: TextStyle(color: AppColors.textMuted))
+              else
+                ...classes.map((item) => ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(item['title']?.toString() ?? 'Class'),
+                      subtitle: Text([
+                        item['classDate'],
+                        item['startTime'],
+                        item['endTime'],
+                        item['instructorName'],
+                      ].where((value) => value != null && value.toString().isNotEmpty).join(' • ')),
+                      trailing: Text(item['status']?.toString() ?? ''),
+                    )),
             ],
           ),
         ),
@@ -2059,172 +1856,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 24),
-
-        // Traditional Master Timetable
-        Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Master Examination Timetable',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                  ),
-                  ElevatedButton.icon(
-                    onPressed: () =>
-                        setState(() => _activeScreen = 'create-exam'),
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Schedule Exam'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.adminPrimary,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              ..._examTimetable.map(
-                (e) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppColors.bgPage,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${e['code']}: ${e['title']}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              '${e['date']} • ${e['time']} • ${e['room']}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          'Invigilator: ${e['invigilator']}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.adminPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ],
-    );
-  }
-
-  // 12. Create Exam
-  Widget _buildCreateExamScreen() {
-    return Container(
-      padding: const EdgeInsets.all(28),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Schedule Examination Assessment',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 20),
-          TextFormField(
-            controller: _examTitleController,
-            decoration: const InputDecoration(
-              labelText: 'Exam Subject Title',
-              hintText: 'Computer Networks',
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _examDateController,
-                  decoration: const InputDecoration(labelText: 'Date'),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: TextFormField(
-                  controller: _examRoomController,
-                  decoration: const InputDecoration(
-                    labelText: 'Exam Hall / Room',
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          TextFormField(
-            controller: _examDurationController,
-            decoration: const InputDecoration(
-              labelText: 'Duration in Minutes',
-              hintText: '180',
-            ),
-          ),
-          const SizedBox(height: 24),
-          ElevatedButton(
-            onPressed: () {
-              if (_examTitleController.text.trim().isEmpty) return;
-              setState(() {
-                _examTimetable.add({
-                  'title': _examTitleController.text.trim(),
-                  'code': 'CS-${300 + _examTimetable.length}',
-                  'date': _examDateController.text.trim(),
-                  'time': '09:00 AM - 12:00 PM',
-                  'room': _examRoomController.text.trim(),
-                  'invigilator': 'Assigned Faculty',
-                });
-                _activeScreen = 'exam-timetable';
-              });
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Exam added to timetable!'),
-                  backgroundColor: AppColors.success,
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.adminPrimary,
-            ),
-            child: const Text('Add Exam to Timetable'),
-          ),
-        ],
-      ),
     );
   }
 
@@ -2287,13 +1919,6 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
             'Instructor records',
             Icons.badge_outlined,
             AppColors.teacherPrimary,
-          ),
-          const _AdminMetric(
-            'Data integrity',
-            '100%',
-            'Relational checks passed',
-            Icons.verified_outlined,
-            AppColors.accentTeal,
           ),
         ]),
         const SizedBox(height: 16),
@@ -2404,56 +2029,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
         ),
         const SizedBox(height: 16),
         _buildAdminPanel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildAdminPanelHeading(
-                'Platform connections',
-                'Connected services supporting the institute workspace',
-              ),
-              const SizedBox(height: 14),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final columns = constraints.maxWidth >= 760 ? 3 : 1;
-                  final itemWidth =
-                      (constraints.maxWidth - (columns - 1) * 12) / columns;
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      SizedBox(
-                        width: itemWidth,
-                        child: _buildExplorerSystemCard(
-                          icon: Icons.account_tree_outlined,
-                          title: 'Relational integrity',
-                          subtitle: '100% checks passed',
-                          color: AppColors.accentTeal,
-                        ),
-                      ),
-                      SizedBox(
-                        width: itemWidth,
-                        child: _buildExplorerSystemCard(
-                          icon: Icons.storage_outlined,
-                          title: 'Database schema',
-                          subtitle: 'PostgreSQL 16',
-                          color: AppColors.adminPrimary,
-                        ),
-                      ),
-                      SizedBox(
-                        width: itemWidth,
-                        child: _buildExplorerSystemCard(
-                          icon: Icons.cloud_done_outlined,
-                          title: 'File storage',
-                          subtitle: 'Cloudinary integrated',
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ],
-          ),
+          child: const Text('Connection status is not available in this view.', style: TextStyle(color: AppColors.textMuted)),
         ),
       ],
     );
@@ -2691,117 +2267,6 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
           fontWeight: FontWeight.w800,
           color: color,
         ),
-      ),
-    );
-  }
-
-  Widget _buildFacultyWorkloadRow({
-    required String name,
-    required String department,
-    required int hours,
-    required int courses,
-    required String rating,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.bgPage,
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: AppColors.borderLight),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 21,
-                backgroundColor: color.withValues(alpha: 0.12),
-                child: Text(
-                  name.characters.first,
-                  style: TextStyle(color: color, fontWeight: FontWeight.w800),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      department,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              _buildAdminStatusPill('$rating rating', AppColors.accentOrange),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _buildWorkloadDetail(
-                Icons.schedule_outlined,
-                '$hours hrs / week',
-                color,
-              ),
-              _buildWorkloadDetail(
-                Icons.menu_book_outlined,
-                '$courses courses',
-                AppColors.adminPrimary,
-              ),
-              _buildWorkloadDetail(
-                Icons.auto_awesome_outlined,
-                'Performance',
-                AppColors.accentTeal,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWorkloadDetail(IconData icon, String label, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textMain,
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -3204,6 +2669,12 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
 
   // 14. Reports
   Widget _buildReportsScreen() {
+    final attendanceRate = _dashboardStats?.attendanceRate ?? 0.0;
+    final totalStudents = _dashboardStats?.totalStudents ?? 0;
+    final totalInstructors = _dashboardStats?.totalInstructors ?? 0;
+    final facultyStudentRatio = totalInstructors == 0
+        ? 'N/A'
+        : '1:${(totalStudents / totalInstructors).round()}';
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
@@ -3221,34 +2692,12 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                 'Institute Analytics & Compliance Reports',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               ),
-              ElevatedButton.icon(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Comprehensive report exported as CSV!'),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.file_download, size: 16),
-                label: const Text('Export CSV Report'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.adminPrimary,
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 20),
-          const Text(
-            '• Attendance Compliance: 92.4% campus average (98.2% minimum standard met)',
-          ),
+          Text('Recorded student attendance: ${attendanceRate.toStringAsFixed(1)}%'),
           const SizedBox(height: 8),
-          const Text(
-            '• Semester Pass Rate: 94.6% students passed in regular examination session',
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            '• Faculty-to-Student Ratio: 1:21 (Compliant with UGC guidelines)',
-          ),
+          Text('Institute faculty-to-student ratio: $facultyStudentRatio'),
         ],
       ),
     );
@@ -3271,24 +2720,15 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 20),
-          _buildInfoRow('Campus Code', user?.instituteCode ?? 'INST-2025'),
+          _buildInfoRow('Campus Code', user?.instituteCode ?? 'Not linked'),
           _buildInfoRow(
             'Institute Name',
-            user?.instituteName ?? 'Apex Institute of Technology',
+            user?.instituteName ?? 'Not linked',
           ),
           _buildInfoRow(
             'Admin Account',
-            user?.email ?? 'amit.kumar@institute.com',
+            user?.email ?? 'Not available',
           ),
-          _buildInfoRow(
-            'Database Engine',
-            'PostgreSQL 16 (Spring Boot JPA Hibernate)',
-          ),
-          _buildInfoRow(
-            'Storage Integration',
-            'Cloudinary Media Cloud & S3 Bucket',
-          ),
-          _buildInfoRow('Session Validity', '24 Hours (JWT Signing Active)'),
           const SizedBox(height: 24),
           ElevatedButton(
             onPressed: () {

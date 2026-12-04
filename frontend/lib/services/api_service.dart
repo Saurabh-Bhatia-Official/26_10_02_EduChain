@@ -1048,6 +1048,15 @@ class ApiService {
     return response as Map<String, dynamic>;
   }
 
+  Future<Map<String, dynamic>> updateCourse(String id, Map<String, dynamic> data) async {
+    final response = await request('/courses/$id', method: 'PUT', body: data);
+    return response as Map<String, dynamic>;
+  }
+
+  Future<void> deleteCourse(String id) async {
+    await request('/courses/$id', method: 'DELETE');
+  }
+
   Future<List<Map<String, dynamic>>> getBatches([String? courseId]) async {
     final url = courseId != null ? '/courses/$courseId/batches' : '/batches';
     final response = await request(url);

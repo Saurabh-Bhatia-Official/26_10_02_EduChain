@@ -126,11 +126,17 @@ public class AuthAndDatabaseIntegrationTest {
     public void testStudentRegistrationPersistsRam() {
         long idSuffix = System.currentTimeMillis() % 100000;
         String email = "ram." + idSuffix + "@student.edu";
+        String instituteCode = "INST-STUDENT-" + idSuffix;
+        InstituteEntity testInstitute = new InstituteEntity();
+        testInstitute.setInstituteCode(instituteCode);
+        testInstitute.setInstituteName("Student Test Institute " + idSuffix);
+        testInstitute.setEmail("institute.student." + idSuffix + "@test.edu");
+        instituteRepository.save(testInstitute);
 
         StudentRegisterRequest req = new StudentRegisterRequest();
         req.setFullName("ram");
         req.setEmail(email);
-        req.setInstituteCode("INST-2025");
+        req.setInstituteCode(instituteCode);
         req.setRollNumber("ROLL-" + idSuffix);
         req.setCourse("Computer Science & Engineering");
         req.setPassword("pass12345");
@@ -148,18 +154,18 @@ public class AuthAndDatabaseIntegrationTest {
         assertEquals("ram", student.getName(), "Name column must be 'ram' and NOT NULL");
         assertEquals("ram", student.getFullName(), "getFullName() must return 'ram'");
         assertEquals("student", student.getRole());
-        assertEquals("ROLL-" + idSuffix, student.getRollNumber());
+        assertTrue(student.getRollNumber().startsWith(instituteCode + "-STU-"));
         assertEquals("Computer Science & Engineering", student.getCourse());
         assertEquals("Computer Science & Engineering", student.getClassName());
-        assertEquals("Semester 1", student.getSemester());
+        assertNull(student.getSemester());
         assertEquals("+91 98111 22233", student.getPhone());
         assertNotNull(student.getInstituteCode(), "Institute code must not be null");
         assertNotNull(student.getInstituteName(), "Institute name must not be null");
-        assertNotNull(student.getGender(), "Gender must not be null");
-        assertNotNull(student.getDob(), "DOB must not be null");
-        assertNotNull(student.getAddress(), "Address must not be null");
-        assertNotNull(student.getFatherName(), "Father/Guardian name must not be null");
-        assertNotNull(student.getFatherPhone(), "Father/Guardian phone must not be null");
+        assertNull(student.getGender());
+        assertNull(student.getDob());
+        assertNull(student.getAddress());
+        assertNull(student.getFatherName());
+        assertNull(student.getFatherPhone());
         assertEquals("Active", student.getStatus(), "Status must be Active");
     }
 
@@ -197,11 +203,11 @@ public class AuthAndDatabaseIntegrationTest {
         assertEquals("student", created.getRole());
         assertEquals("Active", created.getStatus());
         assertNotNull(created.getCourse(), "Course must not be null");
-        assertNotNull(created.getSemester(), "Semester must not be null");
-        assertNotNull(created.getGender(), "Gender must not be null");
-        assertNotNull(created.getDob(), "DOB must not be null");
-        assertNotNull(created.getAddress(), "Address must not be null");
-        assertNotNull(created.getFatherName(), "Father name must not be null");
+        assertNull(created.getSemester());
+        assertNull(created.getGender());
+        assertNull(created.getDob());
+        assertNull(created.getAddress());
+        assertNull(created.getFatherName());
 
         // Verify retrieval from database
         UserEntity retrieved = studentController.getStudent(request, created.getRollNumber());
@@ -262,7 +268,7 @@ public class AuthAndDatabaseIntegrationTest {
         assertNotNull(created.getId(), "Created instructor must have a database ID");
         assertEquals("Dr. Robert Sharma", created.getName());
         assertEquals("teacher", created.getRole());
-        assertEquals("EMP-" + idSuffix, created.getInstructorId());
+        assertTrue(created.getInstructorId().startsWith(instituteCode + "-FAC-"));
         assertEquals("Computer Science", created.getDepartment());
         assertEquals("+91 98333 44455", created.getPhone());
         assertEquals("Active", created.getStatus());

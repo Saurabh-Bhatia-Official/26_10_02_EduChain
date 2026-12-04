@@ -18,7 +18,6 @@ class _TeacherRegistrationScreenState extends State<TeacherRegistrationScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _codeController = TextEditingController();
-  final _empIdController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   String _selectedDept = 'Computer Science & IT';
@@ -37,7 +36,6 @@ class _TeacherRegistrationScreenState extends State<TeacherRegistrationScreen> {
     _nameController.dispose();
     _emailController.dispose();
     _codeController.dispose();
-    _empIdController.dispose();
     _phoneController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -46,7 +44,6 @@ class _TeacherRegistrationScreenState extends State<TeacherRegistrationScreen> {
   Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final nav = Provider.of<NavigationProvider>(context, listen: false);
     final auth = Provider.of<AuthProvider>(context, listen: false);
 
     final success = await auth.registerTeacher({
@@ -54,8 +51,6 @@ class _TeacherRegistrationScreenState extends State<TeacherRegistrationScreen> {
       'name': _nameController.text.trim(),
       'email': _emailController.text.trim(),
       'instituteCode': _codeController.text.trim().toUpperCase(),
-      'employeeId': _empIdController.text.trim(),
-      'instructorId': _empIdController.text.trim(),
       'department': _selectedDept,
       'phoneNumber': _phoneController.text.trim(),
       'password': _passwordController.text,
@@ -63,9 +58,11 @@ class _TeacherRegistrationScreenState extends State<TeacherRegistrationScreen> {
 
     if (success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Faculty account registered successfully!'), backgroundColor: AppColors.success),
+        SnackBar(
+          content: Text(auth.registrationNotice ?? 'Faculty registration submitted.'),
+          backgroundColor: AppColors.success,
+        ),
       );
-      nav.navigateTo('teacher-dashboard');
     }
   }
 
@@ -214,24 +211,15 @@ class _TeacherRegistrationScreenState extends State<TeacherRegistrationScreen> {
             ),
             const SizedBox(height: 14),
 
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _codeController,
-                    decoration: const InputDecoration(labelText: 'Institute Code', hintText: 'INST-2025'),
-                    validator: (v) => v == null || v.trim().isEmpty ? 'Code required' : null,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: TextFormField(
-                    controller: _empIdController,
-                    decoration: const InputDecoration(labelText: 'Employee / Faculty ID', hintText: 'INS-001'),
-                    validator: (v) => v == null || v.trim().isEmpty ? 'Employee ID required' : null,
-                  ),
-                ),
-              ],
+            TextFormField(
+              controller: _codeController,
+              decoration: const InputDecoration(labelText: 'Institute Code', hintText: 'INST-2025'),
+              validator: (v) => v == null || v.trim().isEmpty ? 'Code required' : null,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Your faculty ID will be generated automatically for this institute. Your account requires administrator activation.',
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
             const SizedBox(height: 14),
 

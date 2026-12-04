@@ -24,7 +24,9 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
     long countByRoleIgnoreCase(String role);
     long countByInstituteCodeIgnoreCase(String instituteCode);
     long countByInstituteCodeIgnoreCaseAndRoleIgnoreCase(String instituteCode, String role);
+    long countByInstituteCodeIgnoreCaseAndRoleIgnoreCaseAndStatusIgnoreCase(String instituteCode, String role, String status);
     boolean existsByEmailIgnoreCase(String email);
     boolean existsByRollNumberIgnoreCase(String rollNumber);
     boolean existsByInstructorIdIgnoreCase(String instructorId);
+    boolean existsByInstituteCodeIgnoreCaseAndInstructorIdIgnoreCase(String instituteCode, String instructorId);
 }

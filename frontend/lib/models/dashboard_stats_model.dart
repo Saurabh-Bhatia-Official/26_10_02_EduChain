@@ -6,20 +6,24 @@ class AdminDashboardStatsModel {
   final int totalInstructors;
   final int totalInstitutes;
   final int activeClasses;
+  final int activeBatches;
   final double attendanceRate;
   final String systemStatus;
   final List<StudentModel> recentStudents;
   final List<InstructorModel> recentInstructors;
+  final List<Map<String, dynamic>> classes;
 
   AdminDashboardStatsModel({
     required this.totalStudents,
     required this.totalInstructors,
     required this.totalInstitutes,
     required this.activeClasses,
+    required this.activeBatches,
     required this.attendanceRate,
     required this.systemStatus,
     this.recentStudents = const [],
     this.recentInstructors = const [],
+    this.classes = const [],
   });
 
   factory AdminDashboardStatsModel.fromJson(Map<String, dynamic> json) {
@@ -37,15 +41,21 @@ class AdminDashboardStatsModel {
           .toList();
     }
 
+    final classes = json['classes'] is List
+      ? (json['classes'] as List).whereType<Map<String, dynamic>>().toList()
+      : <Map<String, dynamic>>[];
+
     return AdminDashboardStatsModel(
       totalStudents: (json['totalStudents'] as num?)?.toInt() ?? 0,
       totalInstructors: (json['totalInstructors'] as num?)?.toInt() ?? 0,
-      totalInstitutes: (json['totalInstitutes'] as num?)?.toInt() ?? 1,
-      activeClasses: (json['activeClasses'] as num?)?.toInt() ?? 18,
-      attendanceRate: (json['attendanceRate'] as num?)?.toDouble() ?? 92.4,
-      systemStatus: json['systemStatus']?.toString() ?? 'Healthy & Connected',
+      totalInstitutes: (json['totalInstitutes'] as num?)?.toInt() ?? 0,
+      activeClasses: (json['activeClasses'] as num?)?.toInt() ?? 0,
+      activeBatches: (json['activeBatches'] as num?)?.toInt() ?? 0,
+      attendanceRate: (json['attendanceRate'] as num?)?.toDouble() ?? 0.0,
+      systemStatus: json['systemStatus']?.toString() ?? 'Unavailable',
       recentStudents: students,
       recentInstructors: instructors,
+      classes: classes,
     );
   }
 }
@@ -76,11 +86,11 @@ class InstructorDashboardStatsModel {
     }
 
     return InstructorDashboardStatsModel(
-      assignedCourses: (json['assignedCourses'] as num?)?.toInt() ?? 4,
+      assignedCourses: (json['assignedCourses'] as num?)?.toInt() ?? 0,
       totalStudents: (json['totalStudents'] as num?)?.toInt() ?? 0,
-      upcomingLectures: (json['upcomingLectures'] as num?)?.toInt() ?? 3,
-      pendingAssignments: (json['pendingAssignments'] as num?)?.toInt() ?? 12,
-      averageClassRating: (json['averageClassRating'] as num?)?.toDouble() ?? 4.8,
+      upcomingLectures: (json['upcomingLectures'] as num?)?.toInt() ?? 0,
+      pendingAssignments: (json['pendingAssignments'] as num?)?.toInt() ?? 0,
+      averageClassRating: (json['averageClassRating'] as num?)?.toDouble() ?? 0.0,
       enrolledStudents: students,
     );
   }

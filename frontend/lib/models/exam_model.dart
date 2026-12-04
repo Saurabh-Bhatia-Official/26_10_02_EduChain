@@ -22,7 +22,7 @@ class ExamModel {
     required this.room,
     required this.durationMinutes,
     required this.totalMarks,
-    this.status = 'Upcoming',
+    this.status = '',
     this.syllabus,
     this.score,
   });
@@ -30,16 +30,16 @@ class ExamModel {
   factory ExamModel.fromJson(Map<String, dynamic> json) {
     return ExamModel(
       id: json['id']?.toString() ?? '',
-      title: json['title']?.toString() ?? 'Examination',
-      courseCode: json['courseCode']?.toString() ?? 'CS-301',
-      courseName: json['courseName']?.toString() ?? 'Database Management Systems',
-      date: json['date']?.toString() ?? 'May 10, 2025',
-      time: json['time']?.toString() ?? '09:00 AM - 12:00 PM',
-      room: json['room']?.toString() ?? 'Hall 101',
-      durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 180,
-      totalMarks: (json['totalMarks'] as num?)?.toInt() ?? 100,
-      status: json['status']?.toString() ?? 'Upcoming',
-      syllabus: json['syllabus']?.toString() ?? 'Units 1 to 4: ER Diagrams, SQL, Relational Algebra, Normalization',
+      title: json['title']?.toString() ?? '',
+      courseCode: json['courseCode']?.toString() ?? '',
+      courseName: json['courseName']?.toString() ?? '',
+      date: json['examDate']?.toString() ?? json['date']?.toString() ?? '',
+      time: json['time']?.toString() ?? '',
+      room: json['room']?.toString() ?? '',
+      durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
+      totalMarks: (json['totalMarks'] as num?)?.toInt() ?? 0,
+      status: json['status']?.toString() ?? '',
+      syllabus: json['syllabus']?.toString(),
       score: (json['score'] as num?)?.toInt(),
     );
   }

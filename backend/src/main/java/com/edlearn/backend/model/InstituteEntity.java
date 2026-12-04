@@ -48,16 +48,16 @@ public class InstituteEntity {
     private String establishedYear;
 
     @Column(name = "is_verified")
-    private Boolean isVerified = true;
+    private Boolean isVerified = false;
 
     @Column(name = "verification_status")
-    private String verificationStatus = "Officially Verified";
+    private String verificationStatus = "Verification Pending";
 
     @Column(name = "verification_id")
     private String verificationId;
 
     @Column(name = "verification_date")
-    private String verificationDate = "Academic Session 2025–2026";
+    private String verificationDate;
 
     @Column(name = "student_count")
     private Integer studentCount = 0;
@@ -66,10 +66,10 @@ public class InstituteEntity {
     private Integer facultyCount = 0;
 
     @Column(name = "department_count")
-    private Integer departmentCount = 1;
+    private Integer departmentCount = 0;
 
     @Column(name = "active_semester")
-    private String activeSemester = "Academic Year 2025–2026";
+    private String activeSemester;
 
     @Column(name = "logo_url")
     private String logoUrl;

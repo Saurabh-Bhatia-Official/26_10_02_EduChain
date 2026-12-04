@@ -76,7 +76,7 @@ class _InstituteRegistrationScreenState extends State<InstituteRegistrationScree
     });
 
     if (success && mounted) {
-      final code = auth.currentUser?.instituteCode ?? 'INST-2025';
+      final code = auth.currentUser?.instituteCode ?? '';
       _showSuccessDialog(code, nav);
     }
   }
@@ -103,7 +103,7 @@ class _InstituteRegistrationScreenState extends State<InstituteRegistrationScree
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Your campus has been officially registered and verified on the platform.',
+              'Your institute has been registered. Verification status will update after review.',
               style: TextStyle(fontSize: 14, color: AppColors.textMuted),
             ),
             const SizedBox(height: 18),

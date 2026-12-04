@@ -8,6 +8,7 @@ import '../../models/user_model.dart';
 import '../../models/student_model.dart';
 import '../../models/course_model.dart';
 import '../../models/lecture_model.dart';
+import '../../models/dashboard_stats_model.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/student_provider.dart';
@@ -37,109 +38,24 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
   late String _activeScreen;
   StudentModel? _selectedStudent;
   CourseModel? _selectedCourse;
+  LectureModel? _lectureToUpdate;
+  InstructorDashboardStatsModel? _teacherDashboardStats;
+  bool _loadingTeachingData = true;
 
   // Form Controllers for Add Student
   final _studentNameController = TextEditingController();
   final _studentEmailController = TextEditingController();
-  final _studentRollController = TextEditingController();
-  final _studentClassController = TextEditingController(text: 'BCA - Sem 3');
+  final _studentClassController = TextEditingController();
   final _studentPhoneController = TextEditingController();
 
   // Form Controllers for Add Course
   final _courseCodeController = TextEditingController();
   final _courseNameController = TextEditingController();
-  final _courseDeptController = TextEditingController(text: 'Computer Science');
-  final _courseCreditsController = TextEditingController(text: '4');
+  final _courseDeptController = TextEditingController();
+  final _lectureTopicController = TextEditingController();
 
-  // Form Controllers for Update Lecture
-  final _lectureTopicController = TextEditingController(
-    text: 'Relational Database Schema & 3NF Normalization',
-  );
-  final _lectureRoomController = TextEditingController(text: 'Hall 302');
-  final _lectureTimeController = TextEditingController(
-    text: '10:00 AM - 11:30 AM',
-  );
-
-  // Courses List
-  final List<CourseModel> _courses = [
-    CourseModel(
-      id: '1',
-      code: 'CS-301',
-      name: 'Database Management Systems',
-      department: 'Computer Science',
-      credits: 4,
-      semester: 'Semester 3',
-      studentsEnrolled: 48,
-      progress: 0.72,
-    ),
-    CourseModel(
-      id: '2',
-      code: 'CS-302',
-      name: 'Data Structures & Algorithms',
-      department: 'Computer Science',
-      credits: 4,
-      semester: 'Semester 3',
-      studentsEnrolled: 52,
-      progress: 0.65,
-    ),
-    CourseModel(
-      id: '3',
-      code: 'CS-401',
-      name: 'Advanced Web Engineering',
-      department: 'Computer Science',
-      credits: 3,
-      semester: 'Semester 4',
-      studentsEnrolled: 42,
-      progress: 0.80,
-    ),
-    CourseModel(
-      id: '4',
-      code: 'CS-502',
-      name: 'Cloud Distributed Computing',
-      department: 'Computer Science',
-      credits: 4,
-      semester: 'Semester 5',
-      studentsEnrolled: 38,
-      progress: 0.50,
-    ),
-  ];
-
-  // Lectures List
-  final List<LectureModel> _lectures = [
-    LectureModel(
-      id: '1',
-      title: 'Database Systems (CS-301)',
-      courseCode: 'CS-301',
-      courseName: 'Database Management Systems',
-      date: 'May 06, 2025',
-      time: '10:00 AM - 11:30 AM',
-      room: 'Hall 302',
-      status: 'Scheduled',
-      topic: 'Relational Schema & 3NF Normalization',
-    ),
-    LectureModel(
-      id: '2',
-      title: 'Algorithms Lab (CS-302)',
-      courseCode: 'CS-302',
-      courseName: 'Data Structures',
-      date: 'May 06, 2025',
-      time: '01:00 PM - 03:00 PM',
-      room: 'Computer Lab 2',
-      status: 'Scheduled',
-      topic: 'Graph Traversal BFS & DFS Algorithms',
-    ),
-    LectureModel(
-      id: '3',
-      title: 'Web Frameworks (CS-401)',
-      courseCode: 'CS-401',
-      courseName: 'Web Engineering',
-      date: 'May 07, 2025',
-      time: '11:00 AM - 12:30 PM',
-      room: 'Hall 105',
-      status: 'Scheduled',
-      topic: 'State Management & API Integration',
-    ),
-  ];
+  final List<CourseModel> _courses = [];
+  final List<LectureModel> _lectures = [];
 
   @override
   void initState() {
@@ -157,7 +73,54 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
       _fetchTeacherExams();
       _fetchTeacherAssignments();
       _fetchQuestionBank();
+      _loadTeacherDashboardData();
     });
+  }
+
+  Future<void> _loadTeacherDashboardData() async {
+    final user = Provider.of<AuthProvider>(context, listen: false).currentUser;
+    if (user == null) return;
+    setState(() => _loadingTeachingData = true);
+    try {
+      final api = ApiService();
+      final courseRows = await api.getCourses();
+      final classRows = await api.getClasses();
+      final stats = await api.getInstructorDashboardStats(user.id);
+      if (!mounted) return;
+      setState(() {
+        _courses
+          ..clear()
+          ..addAll(courseRows
+              .where((row) => row['instructorId']?.toString() == user.id)
+              .map(CourseModel.fromJson));
+        _lectures
+          ..clear()
+          ..addAll(classRows.map((row) => LectureModel(
+                id: row['id']?.toString() ?? '',
+                title: row['title']?.toString() ?? '',
+                courseCode: row['courseCode']?.toString() ?? '',
+                courseName: row['courseName']?.toString() ?? '',
+                date: row['classDate']?.toString() ?? '',
+                time: [row['startTime'], row['endTime']]
+                    .where((value) => value != null && value.toString().isNotEmpty)
+                    .join(' - '),
+                room: row['room']?.toString() ?? '',
+                status: row['status']?.toString() ?? '',
+                topic: row['subject']?.toString() ?? '',
+              )));
+        _teacherDashboardStats = stats;
+        _loadingTeachingData = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _courses.clear();
+          _lectures.clear();
+          _teacherDashboardStats = null;
+          _loadingTeachingData = false;
+        });
+      }
+    }
   }
 
   @override
@@ -173,16 +136,12 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
     _assignmentRefreshTimer?.cancel();
     _studentNameController.dispose();
     _studentEmailController.dispose();
-    _studentRollController.dispose();
     _studentClassController.dispose();
     _studentPhoneController.dispose();
     _courseCodeController.dispose();
     _courseNameController.dispose();
     _courseDeptController.dispose();
-    _courseCreditsController.dispose();
     _lectureTopicController.dispose();
-    _lectureRoomController.dispose();
-    _lectureTimeController.dispose();
     super.dispose();
   }
 
@@ -400,7 +359,7 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        user?.name ?? 'Dr. Amit Sharma',
+                        user?.name ?? 'Faculty',
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 13,
@@ -546,7 +505,7 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      user?.instituteCode ?? 'INST-2025',
+                      user?.instituteCode ?? 'Not linked',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -681,6 +640,13 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
 
   // 1. Dashboard
   Widget _buildDashboardScreen() {
+    final stats = _teacherDashboardStats;
+    final assignedCourses = stats?.assignedCourses ?? _courses.length;
+    final enrolledStudents = stats?.totalStudents ?? 0;
+    final upcomingLectures = stats?.upcomingLectures ?? _lectures.length;
+    final rating = stats == null || stats.averageClassRating <= 0
+        ? 'N/A'
+        : '${stats.averageClassRating.toStringAsFixed(1)} / 5';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -690,7 +656,7 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
             Expanded(
               child: MetricCard(
                 title: 'Assigned Courses',
-                value: '4 Courses',
+                value: '$assignedCourses',
                 icon: Icons.menu_book,
                 color: AppColors.teacherPrimary,
               ),
@@ -699,7 +665,7 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
             Expanded(
               child: MetricCard(
                 title: 'Enrolled Students',
-                value: '180 Total',
+                value: '$enrolledStudents',
                 icon: Icons.people,
                 color: AppColors.studentPrimary,
               ),
@@ -708,7 +674,7 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
             Expanded(
               child: MetricCard(
                 title: 'Upcoming Lectures',
-                value: '3 Today',
+                value: '$upcomingLectures',
                 icon: Icons.event_note,
                 color: AppColors.primary,
               ),
@@ -717,7 +683,7 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
             Expanded(
               child: MetricCard(
                 title: 'Average Class Rating',
-                value: '4.8 / 5.0',
+                value: rating,
                 icon: Icons.star,
                 color: AppColors.accentOrange,
               ),
@@ -755,7 +721,12 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
                 ],
               ),
               const SizedBox(height: 16),
-              ..._lectures.map(
+              if (_loadingTeachingData)
+                const Center(child: CircularProgressIndicator())
+              else if (_lectures.isEmpty)
+                const Text('No classes scheduled.', style: TextStyle(color: AppColors.textMuted))
+              else
+                ..._lectures.map(
                 (l) => Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Container(
@@ -3508,17 +3479,6 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
                 'Enroll New Student',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               ),
-              TextButton(
-                onPressed: () {
-                  _studentNameController.text = 'Aakash Verma';
-                  _studentEmailController.text = 'aakash.verma@example.com';
-                  _studentRollController.text =
-                      'BCA-${DateTime.now().millisecondsSinceEpoch % 1000}';
-                  _studentClassController.text = 'BCA - Sem 3';
-                  _studentPhoneController.text = '+91 98765 22334';
-                },
-                child: const Text('Demo Fill'),
-              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -3541,18 +3501,10 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: TextFormField(
-                  controller: _studentRollController,
-                  decoration: const InputDecoration(
-                    labelText: 'Roll Number',
-                    hintText: 'BCA-305',
-                  ),
-                ),
-              ),
             ],
           ),
+          const SizedBox(height: 8),
+          const Text('A student ID will be generated automatically for this institute.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           const SizedBox(height: 14),
           Row(
             children: [
@@ -3587,7 +3539,7 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
                     id: '',
                     name: _studentNameController.text.trim(),
                     email: _studentEmailController.text.trim(),
-                    rollNumber: _studentRollController.text.trim(),
+                    rollNumber: '',
                     className: _studentClassController.text.trim(),
                     course: _studentClassController.text.trim(),
                     phone: _studentPhoneController.text.trim(),
@@ -3595,8 +3547,8 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
                   final ok = await studentProv.addStudent(newStd);
                   if (ok && mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Student enrolled into database!'),
+                      SnackBar(
+                        content: Text('Student ID ${studentProv.students.first.rollNumber} created.'),
                         backgroundColor: AppColors.success,
                       ),
                     );
@@ -3724,7 +3676,12 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
             ],
           ),
           const SizedBox(height: 20),
-          ..._courses.map((c) {
+          if (_loadingTeachingData)
+            const Center(child: CircularProgressIndicator())
+          else if (_courses.isEmpty)
+            const Text('No courses assigned to this faculty account.', style: TextStyle(color: AppColors.textMuted))
+          else
+            ..._courses.map((c) {
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Container(
@@ -3749,21 +3706,15 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '${c.department} • ${c.semester} • ${c.credits} Credits • ${c.studentsEnrolled} Students',
+                          [c.department, '${c.studentsEnrolled} students']
+                              .where((value) => value.isNotEmpty)
+                              .join(' • '),
                           style: const TextStyle(
                             fontSize: 12,
                             color: AppColors.textMuted,
                           ),
                         ),
                         const SizedBox(height: 8),
-                        Text(
-                          'Syllabus Completion: ${(c.progress * 100).toInt()}%',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.teacherPrimary,
-                          ),
-                        ),
                       ],
                     ),
                     Row(
@@ -3786,15 +3737,17 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
                             Icons.delete_outline,
                             color: AppColors.error,
                           ),
-                          onPressed: () {
-                            setState(
-                              () => _courses.removeWhere(
-                                (item) => item.id == c.id,
-                              ),
-                            );
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Course removed')),
-                            );
+                          onPressed: () async {
+                            try {
+                              await ApiService().deleteCourse(c.id);
+                              await _loadTeacherDashboardData();
+                            } catch (error) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Could not remove course: $error')),
+                                );
+                              }
+                            }
                           },
                         ),
                       ],
@@ -3850,56 +3803,31 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _courseDeptController,
-                  decoration: const InputDecoration(
-                    labelText: 'Department',
-                    hintText: 'Computer Science',
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: TextFormField(
-                  controller: _courseCreditsController,
-                  decoration: const InputDecoration(
-                    labelText: 'Credits',
-                    hintText: '4',
-                  ),
-                ),
-              ),
-            ],
+          TextFormField(
+            controller: _courseDeptController,
+            decoration: const InputDecoration(labelText: 'Course Description'),
           ),
           const SizedBox(height: 24),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               if (_courseCodeController.text.isEmpty ||
                   _courseNameController.text.isEmpty)
                 return;
-              setState(() {
-                _courses.add(
-                  CourseModel(
-                    id: DateTime.now().millisecondsSinceEpoch.toString(),
-                    code: _courseCodeController.text.trim(),
-                    name: _courseNameController.text.trim(),
-                    department: _courseDeptController.text.trim(),
-                    credits: int.tryParse(_courseCreditsController.text) ?? 4,
-                    semester: 'Semester 3',
-                    studentsEnrolled: 0,
-                    progress: 0.0,
-                  ),
-                );
-                _activeScreen = 'courses';
-              });
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Course added successfully!'),
-                  backgroundColor: AppColors.success,
-                ),
-              );
+              try {
+                await ApiService().createCourse({
+                  'courseName': _courseNameController.text.trim(),
+                  'courseCode': _courseCodeController.text.trim(),
+                  'description': _courseDeptController.text.trim(),
+                });
+                await _loadTeacherDashboardData();
+                if (mounted) setState(() => _activeScreen = 'courses');
+              } catch (error) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Could not add course: $error')),
+                  );
+                }
+              }
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.teacherPrimary,
@@ -3962,7 +3890,10 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
 
   // 9. Course Details
   Widget _buildCourseDetailsScreen() {
-    final c = _selectedCourse ?? _courses.first;
+    final c = _selectedCourse;
+    if (c == null) {
+      return const Center(child: Text('Select a course to view its details.'));
+    }
     return Container(
       padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
@@ -3990,33 +3921,12 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            'Instructor: ${c.instructor} • Credits: ${c.credits} • ${c.semester}',
-            style: const TextStyle(color: AppColors.textMuted),
-          ),
+          if (c.instructor.isNotEmpty)
+            Text('Instructor: ${c.instructor}', style: const TextStyle(color: AppColors.textMuted)),
           const SizedBox(height: 24),
           const Divider(color: AppColors.border),
           const SizedBox(height: 16),
-          const Text(
-            'Syllabus Modules:',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            '• Unit 1: Relational Data Models, ER Diagrams, Relational Algebra',
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            '• Unit 2: SQL DDL, DML, Subqueries, Joins, Triggers and Stored Procedures',
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            '• Unit 3: Normalization 1NF, 2NF, 3NF, BCNF and Functional Dependencies',
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            '• Unit 4: Transaction Processing, ACID Properties, Concurrency Control',
-          ),
+          Text(c.description.isEmpty ? 'No course description available.' : c.description),
         ],
       ),
     );
@@ -4042,8 +3952,13 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               ),
               ElevatedButton.icon(
-                onPressed: () =>
-                    setState(() => _activeScreen = 'update-lecture'),
+                onPressed: _lectures.isEmpty
+                    ? null
+                    : () => setState(() {
+                          _lectureToUpdate = _lectures.first;
+                          _lectureTopicController.text = _lectureToUpdate!.topic;
+                          _activeScreen = 'update-lecture';
+                        }),
                 icon: const Icon(Icons.edit, size: 16),
                 label: const Text('Update Lecture'),
                 style: ElevatedButton.styleFrom(
@@ -4053,54 +3968,49 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
             ],
           ),
           const SizedBox(height: 20),
-          ..._lectures.map(
-            (l) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.bgPage,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l.title,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 14,
-                          ),
+          if (_loadingTeachingData)
+            const Center(child: CircularProgressIndicator())
+          else if (_lectures.isEmpty)
+            const Text('No classes scheduled.', style: TextStyle(color: AppColors.textMuted))
+          else
+            ..._lectures.map(
+              (lecture) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.bgPage,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(lecture.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                            const SizedBox(height: 4),
+                            Text(
+                              [lecture.date, lecture.time, lecture.courseName]
+                                  .where((value) => value.isNotEmpty)
+                                  .join(' • '),
+                              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                            ),
+                            if (lecture.topic.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text('Subject: ${lecture.topic}', style: const TextStyle(fontSize: 12, color: AppColors.teacherPrimary)),
+                            ],
+                          ],
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${l.date} • ${l.time} • ${l.room}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Topic: ${l.topic}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.teacherPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    StatusBadge(label: l.status, status: 'scheduled'),
-                  ],
+                      ),
+                      StatusBadge(label: lecture.status, status: lecture.status),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -4118,64 +4028,38 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Update Lecture Schedule',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-          ),
+          const Text('Update class details', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           const SizedBox(height: 20),
-          TextFormField(
-            controller: _lectureTopicController,
-            decoration: const InputDecoration(labelText: 'Topic Title'),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _lectureTimeController,
-                  decoration: const InputDecoration(labelText: 'Time Slot'),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: TextFormField(
-                  controller: _lectureRoomController,
-                  decoration: const InputDecoration(
-                    labelText: 'Assigned Classroom',
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          ElevatedButton(
-            onPressed: () {
-              setState(() {
-                _lectures.first = LectureModel(
-                  id: '1',
-                  title: 'Database Systems (CS-301)',
-                  courseCode: 'CS-301',
-                  courseName: 'Database Management Systems',
-                  date: 'May 06, 2025',
-                  time: _lectureTimeController.text,
-                  room: _lectureRoomController.text,
-                  status: 'Scheduled',
-                  topic: _lectureTopicController.text,
-                );
-                _activeScreen = 'lectures';
-              });
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Lecture schedule updated!'),
-                  backgroundColor: AppColors.success,
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.teacherPrimary,
+          if (_lectureToUpdate == null)
+            const Text('No scheduled class is available to update.', style: TextStyle(color: AppColors.textMuted))
+          else ...[
+            Text(_lectureToUpdate!.title, style: const TextStyle(color: AppColors.textMuted)),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _lectureTopicController,
+              decoration: const InputDecoration(labelText: 'Subject / Topic'),
             ),
-            child: const Text('Save Changes to Schedule'),
-          ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              onPressed: () async {
+                try {
+                  await ApiService().updateClass(_lectureToUpdate!.id, {
+                    'subject': _lectureTopicController.text.trim(),
+                  });
+                  await _loadTeacherDashboardData();
+                  if (mounted) setState(() => _activeScreen = 'lectures');
+                } catch (error) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Could not update class: $error')),
+                    );
+                  }
+                }
+              },
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.teacherPrimary),
+              child: const Text('Save Class Details'),
+            ),
+          ],
         ],
       ),
     );
@@ -4214,7 +4098,7 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    user?.name ?? 'Dr. Amit Sharma',
+                    user?.name ?? 'Faculty',
                     style: const TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
@@ -4244,7 +4128,7 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
             'Official Email',
             user?.email ?? 'amit.sharma@institute.com',
           ),
-          _buildInfoRow('Contact Phone', user?.phone ?? '+91 98765 43210'),
+          _buildInfoRow('Contact Phone', user?.phone ?? 'Not provided'),
           _buildInfoRow(
             'Qualification',
             user?.qualification ?? 'Ph.D - Computer Science',
@@ -4252,7 +4136,7 @@ class _TeacherPortalScreenState extends State<TeacherPortalScreen> {
           _buildInfoRow('Teaching Experience', user?.experience ?? '5 Years'),
           _buildInfoRow(
             'Campus Affiliation',
-            user?.instituteName ?? 'Apex Institute of Technology',
+            user?.instituteName ?? 'Institute not selected',
           ),
           const SizedBox(height: 24),
           ElevatedButton(

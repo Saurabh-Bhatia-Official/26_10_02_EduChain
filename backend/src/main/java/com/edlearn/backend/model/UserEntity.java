@@ -9,7 +9,9 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "users", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_users_email", columnNames = "email")
+    @UniqueConstraint(name = "uk_users_email", columnNames = "email"),
+    @UniqueConstraint(name = "uk_users_institute_instructor_id", columnNames = {"institute_code", "instructor_id"}),
+    @UniqueConstraint(name = "uk_users_institute_roll_number", columnNames = {"institute_code", "roll_number"})
 })
 public class UserEntity {
 

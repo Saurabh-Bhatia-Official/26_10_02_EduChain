@@ -137,6 +137,6 @@ flutter test
 
 The Flutter application connects to the Spring Boot backend REST API at:
 * Local base URL: `http://localhost:5002/api` (or `http://10.0.2.2:5002/api` on Android emulator)
-* Override the URL with `--dart-define=API_BASE_URL=https://your-backend.example/api` when running or building. Set the same `API_BASE_URL` environment variable in Vercel so the web build targets the deployed backend instead of the visitor's localhost.
+* Override the URL with `--dart-define=API_BASE_URL=https://your-backend.example/api` when running or building. Release web builds use an HTTPS API URL and fall back to `https://two6-10-02-educhain.onrender.com/api` if the configured URL is missing or points to localhost. Local development continues to use localhost. In Vercel, set `API_BASE_URL` to your Render backend's public URL including `/api`.
 * Supports full CRUD mutations (`GET`, `POST`, `PUT`, `DELETE`).
 * Announcements always use the authenticated backend API and are never replaced with offline mock data. When unavailable, the page displays the connection error and a retry action.

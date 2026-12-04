@@ -24,5 +24,10 @@ public interface ClassroomMemberRepository extends JpaRepository<ClassroomMember
     @Query("SELECT COUNT(cm) FROM ClassroomMemberEntity cm WHERE cm.classroom.id = :classroomId AND cm.status = 'ACTIVE' AND cm.role = 'STUDENT'")
     long countActiveStudents(@Param("classroomId") UUID classroomId);
 
+        @Query("SELECT COUNT(cm) FROM ClassroomMemberEntity cm WHERE cm.classroom.id = :classroomId AND cm.status = 'ACTIVE' " +
+            "AND UPPER(cm.role) = 'STUDENT' AND LOWER(cm.classroom.instituteCode) = LOWER(:instituteCode) " +
+            "AND LOWER(cm.user.instituteCode) = LOWER(:instituteCode)")
+        long countActiveStudentsByInstitute(@Param("classroomId") UUID classroomId, @Param("instituteCode") String instituteCode);
+
     boolean existsByClassroomIdAndUserIdAndStatus(UUID classroomId, UUID userId, String status);
 }

@@ -14,8 +14,6 @@ class InstituteHomeScreen extends StatefulWidget {
 
 class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
   bool _copiedCode = false;
-  final TextEditingController _announcementController = TextEditingController();
-  bool _announcementSent = false;
 
   void _copyCode(String code) {
     Clipboard.setData(ClipboardData(text: code));
@@ -28,23 +26,8 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
     });
   }
 
-  void _sendAnnouncement() {
-    if (_announcementController.text.trim().isEmpty) return;
-    setState(() => _announcementSent = true);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Campus announcement broadcasted successfully!'), backgroundColor: AppColors.success),
-    );
-    Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) {
-        _announcementController.clear();
-        setState(() => _announcementSent = false);
-      }
-    });
-  }
-
   @override
   void dispose() {
-    _announcementController.dispose();
     super.dispose();
   }
 
@@ -55,11 +38,11 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
     final user = auth.currentUser;
     final isDesktop = MediaQuery.of(context).size.width >= 900;
 
-    final instituteName = user?.instituteName ?? 'Apex Institute of Technology';
+    final instituteName = user?.instituteName ?? 'Institute not selected';
     final instituteCode = user?.instituteCode ?? 'Not assigned';
-    final verificationId = user?.verificationId ?? 'Pending review';
+    final verificationId = user?.verificationId ?? 'Not issued';
     final isVerified = user?.isVerified == true;
-    final accreditation = user?.accreditation ?? 'AICTE & UGC Recognized • Grade A+ NAAC Accredited';
+    final accreditation = user?.accreditation;
 
     return Scaffold(
       backgroundColor: AppColors.bgPage,
@@ -107,7 +90,9 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
                   ],
                 ),
                 Text(
-                  'Code: $instituteCode • $accreditation',
+                  accreditation == null || accreditation.isEmpty
+                      ? 'Code: $instituteCode'
+                      : 'Code: $instituteCode • $accreditation',
                   style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                 ),
               ],
@@ -173,7 +158,7 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Verification ID: $verificationId • Academic Session 2025–2026',
+                                  'Verification ID: $verificationId',
                                   style: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
                                 ),
                               ],
@@ -228,124 +213,12 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
                 ),
                 const SizedBox(height: 24),
 
-                // Metrics Row
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildStatCard('Enrolled Students', '1,420+', Icons.school, AppColors.studentPrimary),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: _buildStatCard('Faculty Members', '86', Icons.people, AppColors.teacherPrimary),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: _buildStatCard('Departments', '8', Icons.layers, AppColors.primary),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: _buildStatCard('Active Courses', '24', Icons.menu_book, AppColors.accentOrange),
-                    ),
-                  ],
-                ),
                 const SizedBox(height: 28),
-
-                // Broadcast Announcement + Gateway Launchpad
-                isDesktop
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 6, child: _buildAnnouncementCard()),
-                          const SizedBox(width: 24),
-                          Expanded(flex: 6, child: _buildRolePortalsCard(nav)),
-                        ],
-                      )
-                    : Column(
-                        children: [
-                          _buildAnnouncementCard(),
-                          const SizedBox(height: 24),
-                          _buildRolePortalsCard(nav),
-                        ],
-                      ),
+                _buildRolePortalsCard(nav),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildStatCard(String title, String value, IconData icon, Color color) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
-                child: Icon(icon, color: color, size: 16),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(value, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: AppColors.textMain)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAnnouncementCard() {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.campaign, color: AppColors.primary, size: 22),
-              SizedBox(width: 10),
-              Text(
-                'Broadcast Campus Notice',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.textMain),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Send an announcement to all students, instructors, and campus administrators.',
-            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _announcementController,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              hintText: 'Type campus announcement or urgent circular here...',
-            ),
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: _announcementSent ? null : _sendAnnouncement,
-            icon: const Icon(Icons.send, size: 16),
-            label: Text(_announcementSent ? 'Announcement Broadcasted' : 'Broadcast Announcement'),
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-          ),
-        ],
       ),
     );
   }

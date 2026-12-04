@@ -118,7 +118,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                 ),
                                 Text(
-                                  'Logged in to ${auth.currentUser?.instituteName ?? "Apex Institute"} (${auth.currentUser?.instituteCode ?? "INST-2025"})',
+                                  'Logged in to ${auth.currentUser?.instituteName ?? "Institute not selected"} (${auth.currentUser?.instituteCode ?? "Not linked"})',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                     fontSize: 13,

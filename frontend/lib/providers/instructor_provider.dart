@@ -24,6 +24,7 @@ class InstructorProvider with ChangeNotifier {
     try {
       _instructors = await _apiService.getInstructors(query);
     } catch (e) {
+      _instructors = [];
       _errorMessage = e.toString().replaceFirst('Exception: ', '');
     } finally {
       _isLoading = false;

@@ -128,6 +128,7 @@ public class LiveClassService {
     public Map<String, Object> joinClass(UserEntity user, UUID liveClassId) {
         LiveClassEntity liveClass = liveClassRepository.findById(liveClassId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Live class session not found."));
+        requireSameInstitute(user, liveClass.getClassroom());
 
         // Verify user is member of classroom or admin
         boolean isMember = memberRepository.existsByClassroomIdAndUserIdAndStatus(liveClass.getClassroom().getId(), user.getId(), "ACTIVE");
@@ -246,18 +247,27 @@ public class LiveClassService {
     }
 
     private void checkTeacherOrAdmin(UserEntity user, ClassroomEntity classroom) {
+        requireSameInstitute(user, classroom);
         if (!canManage(user, classroom)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only classroom teachers or administrators can manage live classes.");
         }
     }
 
     private void checkCanView(UserEntity user, ClassroomEntity classroom) {
+        requireSameInstitute(user, classroom);
         if ("admin".equalsIgnoreCase(user.getRole()) || classroom.getCreator().getId().equals(user.getId())) return;
         boolean isActiveMember = memberRepository.findByClassroomIdAndUserId(classroom.getId(), user.getId())
                 .map(member -> "ACTIVE".equalsIgnoreCase(member.getStatus()))
                 .orElse(false);
         if (!isActiveMember) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You must be an active member of this classroom to view its meetings.");
+        }
+    }
+
+    private void requireSameInstitute(UserEntity user, ClassroomEntity classroom) {
+        if (user.getInstituteCode() == null || classroom.getInstituteCode() == null
+                || !user.getInstituteCode().equalsIgnoreCase(classroom.getInstituteCode())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Classroom or live class not found.");
         }
     }
 

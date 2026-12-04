@@ -11,7 +11,10 @@ import java.util.UUID;
 @Repository
 public interface CourseRepository extends JpaRepository<CourseEntity, UUID> {
     List<CourseEntity> findByInstituteCodeIgnoreCaseOrderByCreatedAtDesc(String instituteCode);
+    Optional<CourseEntity> findByIdAndInstituteCodeIgnoreCase(UUID id, String instituteCode);
+    long countByIdAndInstituteCodeIgnoreCase(UUID id, String instituteCode);
     List<CourseEntity> findByInstructorIdOrderByCreatedAtDesc(UUID instructorId);
+    List<CourseEntity> findByInstructorIdAndInstituteCodeIgnoreCaseOrderByCreatedAtDesc(UUID instructorId, String instituteCode);
     Optional<CourseEntity> findByCourseCodeIgnoreCase(String courseCode);
     Optional<CourseEntity> findByCourseNameIgnoreCase(String courseName);
 }
