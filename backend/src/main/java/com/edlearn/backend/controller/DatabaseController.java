@@ -69,10 +69,11 @@ public class DatabaseController {
             health.put("databaseUser", currentUser);
             health.put("databaseVersion", dbVersion);
             health.put("jdbcUrl", url);
-            if (actorOpt.isPresent() && "admin".equalsIgnoreCase(actorOpt.get().getRole())) {
+            if (actorOpt.isPresent()) {
                 UserEntity actor = actorOpt.get();
-                health.put("instituteCount", actor.getInstituteCode() == null ? 0 : 1);
-                health.put("userCount", userRepository.countByInstituteCodeIgnoreCase(actor.getInstituteCode()));
+                String code = actor.getInstituteCode();
+                health.put("instituteCount", (code == null || code.isBlank()) ? 0 : 1);
+                health.put("userCount", (code == null || code.isBlank()) ? 0 : userRepository.countByInstituteCodeIgnoreCase(code));
                 health.put("storedFilesCount", storedFileRepository.findByUploadedBy(actor.getId().toString()).size());
             } else {
                 health.put("instituteCount", instituteRepository.count());

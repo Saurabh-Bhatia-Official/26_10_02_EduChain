@@ -121,6 +121,56 @@ class AssignmentServiceTest {
         verifyNoInteractions(cloudinary);
     }
 
+    @Test
+    void adminCannotReadOrManageAssignmentFromAnotherInstitute() {
+        UUID assignmentId = UUID.randomUUID();
+        UserEntity otherAdmin = new UserEntity();
+        otherAdmin.setId(UUID.randomUUID());
+        otherAdmin.setRole("admin");
+        otherAdmin.setInstituteCode("INST-NEW");
+
+        UserEntity creator = new UserEntity();
+        creator.setId(UUID.randomUUID());
+        creator.setRole("teacher");
+        creator.setInstituteCode("INST-OLD");
+
+        AssignmentEntity assignment = new AssignmentEntity();
+        assignment.setId(assignmentId);
+        assignment.setTitle("Old Institute Assignment");
+        assignment.setStatus("PUBLISHED");
+        assignment.setInstructor(creator);
+        assignment.setCreatedBy(creator);
+
+        when(assignments.findById(assignmentId)).thenReturn(Optional.of(assignment));
+
+        ResponseStatusException detailsError = assertThrows(ResponseStatusException.class,
+                () -> service.getAssignmentDetails(otherAdmin, assignmentId));
+        assertEquals(HttpStatus.NOT_FOUND, detailsError.getStatusCode());
+
+        ResponseStatusException deleteError = assertThrows(ResponseStatusException.class,
+                () -> service.deleteAssignment(otherAdmin, assignmentId));
+        assertEquals(HttpStatus.NOT_FOUND, deleteError.getStatusCode());
+        verify(assignments, never()).delete(any());
+    }
+
+    @Test
+    void creatingAssignmentRejectsCourseFromAnotherInstitute() {
+        UUID courseId = UUID.randomUUID();
+        UserEntity instructor = new UserEntity();
+        instructor.setId(UUID.randomUUID());
+        instructor.setRole("teacher");
+        instructor.setInstituteCode("INST-NEW");
+
+        when(courseRepository.findByIdAndInstituteCodeIgnoreCase(courseId, "INST-NEW"))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> service.createAssignment(instructor, null,
+                        java.util.Map.of("title", "Homework 1", "courseId", courseId.toString())));
+        assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
+        verify(assignments, never()).save(any());
+    }
+
     private ClassroomEntity classroom(UUID id) {
         ClassroomEntity classroom = new ClassroomEntity();
         classroom.setId(id);

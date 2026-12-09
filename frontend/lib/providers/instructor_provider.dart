@@ -9,12 +9,29 @@ class InstructorProvider with ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
   String _searchQuery = '';
+  String? _sessionKey;
 
   List<InstructorModel> get instructors => _instructors;
   InstructorModel? get selectedInstructor => _selectedInstructor;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   String get searchQuery => _searchQuery;
+
+  void syncSession(String? sessionKey) {
+    if (_sessionKey != sessionKey) {
+      _sessionKey = sessionKey;
+      clear(notify: false);
+    }
+  }
+
+  void clear({bool notify = true}) {
+    _instructors = [];
+    _selectedInstructor = null;
+    _errorMessage = null;
+    _searchQuery = '';
+    _isLoading = false;
+    if (notify) notifyListeners();
+  }
 
   Future<void> fetchInstructors([String query = '']) async {
     _isLoading = true;

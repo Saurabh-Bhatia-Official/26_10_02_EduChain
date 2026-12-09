@@ -226,7 +226,7 @@ public class StudentController {
                 UserEntity student = membership.getUser();
                 if ("STUDENT".equalsIgnoreCase(membership.getRole()) && student != null
                         && "student".equalsIgnoreCase(student.getRole())
-                        && Objects.equals(student.getInstituteCode(), teacher.getInstituteCode())) {
+                        && sameInstitute(student, teacher)) {
                     students.put(student.getId(), student);
                 }
             }

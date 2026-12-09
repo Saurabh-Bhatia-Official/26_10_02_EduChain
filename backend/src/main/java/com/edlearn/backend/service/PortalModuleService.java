@@ -43,6 +43,7 @@ public class PortalModuleService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> announcements(UserEntity actor) {
+        if (!hasInstitute(actor)) return List.of();
         boolean admin = "admin".equalsIgnoreCase(actor.getRole());
         return announcementRepository
                 .findByPublisher_InstituteCodeIgnoreCaseOrderByAnnouncementDateDescCreatedAtDesc(actor.getInstituteCode())
@@ -86,7 +87,7 @@ public class PortalModuleService {
     @Transactional
     public void markAnnouncementRead(UserEntity actor, UUID id) {
         AnnouncementEntity announcement = announcementRepository.findById(id)
-                .filter(a -> Objects.equals(a.getPublisher().getInstituteCode(), actor.getInstituteCode()))
+                .filter(a -> sameInstitute(a.getPublisher(), actor))
                 .filter(a -> a.isPublished() && audienceIncludes(a.getAudience(), actor.getRole()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Announcement not found."));
         if (!announcementReadRepository.existsByAnnouncementAndUser(announcement, actor)) {
@@ -100,11 +101,11 @@ public class PortalModuleService {
     public Map<String, Object> assignTeacher(UserEntity admin, UUID studentId, UUID teacherId) {
         UserEntity student = userRepository.findById(studentId)
                 .filter(u -> "student".equalsIgnoreCase(u.getRole()))
-                .filter(u -> Objects.equals(u.getInstituteCode(), admin.getInstituteCode()))
+                .filter(u -> sameInstitute(u, admin))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Student not found."));
         UserEntity teacher = userRepository.findById(teacherId)
-                .filter(u -> "teacher".equalsIgnoreCase(u.getRole()))
-                .filter(u -> Objects.equals(u.getInstituteCode(), admin.getInstituteCode()))
+                .filter(u -> "teacher".equalsIgnoreCase(u.getRole()) || "instructor".equalsIgnoreCase(u.getRole()))
+                .filter(u -> sameInstitute(u, admin))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Teacher not found."));
         student.setAssignedTeacher(teacher);
         userRepository.save(student);
@@ -113,6 +114,9 @@ public class PortalModuleService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> assignmentOptions(UserEntity admin) {
+        if (!hasInstitute(admin)) {
+            return Map.of("students", List.of(), "teachers", List.of());
+        }
         List<Map<String, Object>> students = userRepository
                 .findByInstituteCodeIgnoreCaseAndRoleIgnoreCase(admin.getInstituteCode(), "student").stream()
                 .map(student -> {
@@ -167,11 +171,13 @@ public class PortalModuleService {
         String role = actor.getRole().toLowerCase(Locale.ROOT);
         String actorInstCode = actor.getInstituteCode();
         if ("admin".equals(role)) {
-            applications = leaveRepository.findAll().stream()
-                    .filter(item -> item.getApplicant() != null &&
-                            (actorInstCode == null || item.getApplicant().getInstituteCode() == null ||
-                             item.getApplicant().getInstituteCode().equalsIgnoreCase(actorInstCode)))
-                    .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+            if (!hasInstitute(actor)) {
+                applications = new ArrayList<>();
+            } else {
+                applications = leaveRepository.findAll().stream()
+                        .filter(item -> sameInstitute(item.getApplicant(), actor))
+                        .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+            }
         } else if ("teacher".equals(role)) {
             Map<UUID, LeaveApplicationEntity> visible = new LinkedHashMap<>();
             leaveRepository.findByAssignedTeacherOrderByCreatedAtDesc(actor).forEach(item -> visible.put(item.getId(), item));
@@ -209,7 +215,7 @@ public class PortalModuleService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Decision must be Approved or Rejected.");
         }
         LeaveApplicationEntity application = leaveRepository.findById(id)
-                .filter(item -> Objects.equals(item.getApplicant().getInstituteCode(), actor.getInstituteCode()))
+                .filter(item -> sameInstitute(item.getApplicant(), actor))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Leave application not found."));
         UserEntity applicant = application.getApplicant();
         if (applicant.getId().equals(actor.getId())) {
@@ -325,8 +331,17 @@ public class PortalModuleService {
 
     private AnnouncementEntity findAnnouncement(UserEntity admin, UUID id) {
         return announcementRepository.findById(id)
-                .filter(a -> Objects.equals(a.getPublisher().getInstituteCode(), admin.getInstituteCode()))
+                .filter(a -> sameInstitute(a.getPublisher(), admin))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Announcement not found."));
+    }
+
+    private boolean hasInstitute(UserEntity user) {
+        return user != null && user.getInstituteCode() != null && !user.getInstituteCode().isBlank();
+    }
+
+    private boolean sameInstitute(UserEntity first, UserEntity second) {
+        return hasInstitute(first) && hasInstitute(second)
+                && first.getInstituteCode().equalsIgnoreCase(second.getInstituteCode());
     }
 
     private boolean audienceIncludes(String audience, String role) {

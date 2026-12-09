@@ -88,6 +88,7 @@ public class ClassroomService {
     public List<Map<String, Object>> getUserClassrooms(UserEntity user) {
         List<ClassroomMemberEntity> memberships = memberRepository.findByUserIdAndStatus(user.getId(), "ACTIVE");
         return memberships.stream()
+                .filter(m -> m.getClassroom() != null && sameInstitute(user, m.getClassroom()))
                 .map(m -> formatClassroom(m.getClassroom(), m.getRole()))
                 .filter(m -> !Boolean.TRUE.equals(m.get("isArchived")))
                 .collect(Collectors.toList());
@@ -97,6 +98,7 @@ public class ClassroomService {
     public Map<String, Object> getClassroomDetails(UserEntity user, UUID classroomId) {
         ClassroomEntity classroom = classroomRepository.findById(classroomId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Classroom not found."));
+        requireSameInstitute(user, classroom);
 
         Optional<ClassroomMemberEntity> memberOpt = memberRepository.findByClassroomIdAndUserId(classroomId, user.getId());
         boolean isAdmin = isInstituteAdmin(user, classroom);
@@ -153,6 +155,7 @@ public class ClassroomService {
         }
         ClassroomEntity classroom = classroomRepository.findByInvitationCodeIgnoreCase(code.trim())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invalid invitation code. No matching classroom found."));
+        requireSameInstitute(user, classroom);
 
         if (classroom.isArchived()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This classroom is archived and not accepting new enrollments.");
@@ -269,14 +272,24 @@ public class ClassroomService {
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> searchPublicClassrooms(String query) {
+    public List<Map<String, Object>> searchPublicClassrooms(UserEntity actor, String query) {
+        if (actor == null || actor.getInstituteCode() == null || actor.getInstituteCode().isBlank()) {
+            return Collections.emptyList();
+        }
         List<ClassroomEntity> list;
         if (query != null && !query.trim().isEmpty()) {
-            list = classroomRepository.searchPublicClassrooms(query.trim());
+            list = classroomRepository.searchPublicClassroomsByInstituteCode(actor.getInstituteCode(), query.trim());
         } else {
-            list = classroomRepository.findPublicClassrooms();
+            list = classroomRepository.findPublicClassroomsByInstituteCode(actor.getInstituteCode());
         }
         return list.stream().map(c -> formatClassroom(c, "GUEST")).collect(Collectors.toList());
+    }
+
+    private boolean sameInstitute(UserEntity user, ClassroomEntity classroom) {
+        return user != null && classroom != null
+                && user.getInstituteCode() != null && !user.getInstituteCode().isBlank()
+                && classroom.getInstituteCode() != null && !classroom.getInstituteCode().isBlank()
+                && user.getInstituteCode().equalsIgnoreCase(classroom.getInstituteCode());
     }
 
     private boolean canManageClassroom(UserEntity user, ClassroomEntity classroom) {

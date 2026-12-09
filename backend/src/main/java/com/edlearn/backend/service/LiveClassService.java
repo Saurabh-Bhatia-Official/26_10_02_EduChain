@@ -121,7 +121,13 @@ public class LiveClassService {
     public List<Map<String, Object>> getUpcomingForUser(UserEntity user) {
         LocalDateTime now = LocalDateTime.now().minusHours(2); // Include ongoing classes
         List<LiveClassEntity> list = liveClassRepository.findUpcomingByUserId(user.getId(), now);
-        return list.stream().map(this::formatLiveClass).collect(Collectors.toList());
+        return list.stream()
+                .filter(lc -> lc.getClassroom() != null
+                        && user.getInstituteCode() != null
+                        && lc.getClassroom().getInstituteCode() != null
+                        && user.getInstituteCode().equalsIgnoreCase(lc.getClassroom().getInstituteCode()))
+                .map(this::formatLiveClass)
+                .collect(Collectors.toList());
     }
 
     @Transactional
@@ -175,6 +181,7 @@ public class LiveClassService {
     public Map<String, Object> leaveClass(UserEntity user, UUID liveClassId) {
         AttendanceEntity attendance = attendanceRepository.findByLiveClassIdAndUserId(liveClassId, user.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attendance record not found."));
+        requireSameInstitute(user, attendance.getLiveClass().getClassroom());
 
         LocalDateTime now = LocalDateTime.now();
         attendance.setLeaveTime(now);
@@ -238,7 +245,10 @@ public class LiveClassService {
     }
 
     private boolean canManage(UserEntity user, ClassroomEntity classroom) {
-        if ("admin".equalsIgnoreCase(user.getRole())) return true;
+        if ("admin".equalsIgnoreCase(user.getRole())) {
+            return user.getInstituteCode() != null && classroom.getInstituteCode() != null
+                    && user.getInstituteCode().equalsIgnoreCase(classroom.getInstituteCode());
+        }
         if (classroom.getCreator().getId().equals(user.getId())) return true;
         return memberRepository.findByClassroomIdAndUserId(classroom.getId(), user.getId())
                 .map(m -> "ACTIVE".equalsIgnoreCase(m.getStatus())

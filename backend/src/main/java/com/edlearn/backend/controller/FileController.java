@@ -2,6 +2,7 @@ package com.edlearn.backend.controller;
 
 import com.edlearn.backend.model.StoredFileEntity;
 import com.edlearn.backend.repository.StoredFileRepository;
+import com.edlearn.backend.repository.UserRepository;
 import com.edlearn.backend.service.CloudinaryService;
 import com.edlearn.backend.service.PortalAccessService;
 import com.edlearn.backend.model.UserEntity;
@@ -26,13 +27,16 @@ public class FileController {
 
     private final CloudinaryService cloudinaryService;
     private final StoredFileRepository storedFileRepository;
+    private final UserRepository userRepository;
     private final PortalAccessService accessService;
 
     public FileController(CloudinaryService cloudinaryService,
                           StoredFileRepository storedFileRepository,
+                          UserRepository userRepository,
                           PortalAccessService accessService) {
         this.cloudinaryService = cloudinaryService;
         this.storedFileRepository = storedFileRepository;
+        this.userRepository = userRepository;
         this.accessService = accessService;
     }
 
@@ -74,7 +78,17 @@ public class FileController {
         UserEntity actor = accessService.require(request, "admin", "teacher", "student");
         StoredFileEntity stored = storedFileRepository.findByFileKey(fileKey)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "File not found."));
-        if (!"admin".equalsIgnoreCase(actor.getRole()) && !actor.getId().toString().equals(stored.getUploadedBy())) {
+        boolean isOwner = actor.getId().toString().equals(stored.getUploadedBy());
+        boolean isSameInstituteAdmin = false;
+        if ("admin".equalsIgnoreCase(actor.getRole()) && actor.getInstituteCode() != null && !actor.getInstituteCode().isBlank()) {
+            try {
+                isSameInstituteAdmin = userRepository.findById(UUID.fromString(stored.getUploadedBy()))
+                        .map(uploader -> uploader.getInstituteCode() != null
+                                && uploader.getInstituteCode().equalsIgnoreCase(actor.getInstituteCode()))
+                        .orElse(false);
+            } catch (Exception ignored) {}
+        }
+        if (!isOwner && !isSameInstituteAdmin) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File not found.");
         }
         Map<String, Object> res = cloudinaryService.deleteFile(stored.getFileKey());

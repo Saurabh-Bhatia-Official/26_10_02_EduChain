@@ -38,8 +38,26 @@ class EduChainApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()..initAuth()),
         ChangeNotifierProvider(create: (_) => NavigationProvider()),
-        ChangeNotifierProvider(create: (_) => StudentProvider()),
-        ChangeNotifierProvider(create: (_) => InstructorProvider()),
+        ChangeNotifierProxyProvider<AuthProvider, StudentProvider>(
+          create: (_) => StudentProvider(),
+          update: (_, auth, students) {
+            final provider = students ?? StudentProvider();
+            final user = auth.currentUser;
+            final sessionKey = user == null ? null : '${user.id}|${user.role}|${user.instituteCode ?? ''}';
+            provider.syncSession(sessionKey);
+            return provider;
+          },
+        ),
+        ChangeNotifierProxyProvider<AuthProvider, InstructorProvider>(
+          create: (_) => InstructorProvider(),
+          update: (_, auth, instructors) {
+            final provider = instructors ?? InstructorProvider();
+            final user = auth.currentUser;
+            final sessionKey = user == null ? null : '${user.id}|${user.role}|${user.instituteCode ?? ''}';
+            provider.syncSession(sessionKey);
+            return provider;
+          },
+        ),
       ],
       child: MaterialApp(
         title: 'EduChain - One Platform, Endless Possibilities',
@@ -93,27 +111,34 @@ class AppRootView extends StatelessWidget {
       }
     }
 
+    final userScopeKey = ValueKey(
+      '${auth.currentUser?.id ?? 'anon'}-${auth.currentUser?.role ?? 'none'}-${auth.currentUser?.instituteCode ?? 'none'}',
+    );
+
     // Direct Portal Views (Fullscreen with their own navigation and sidebars)
     if (currentPage == 'student-portal') {
       return StudentPortalScreen(
+        key: userScopeKey,
         initialTab: nav.currentTab ?? 'dashboard',
         initialTargetId: nav.pageParams['targetId']?.toString(),
       );
     }
     if (currentPage == 'teacher-portal') {
       return TeacherPortalScreen(
+        key: userScopeKey,
         initialTab: nav.currentTab ?? 'dashboard',
         initialTargetId: nav.pageParams['targetId']?.toString(),
       );
     }
     if (currentPage == 'admin-portal') {
       return AdminPortalScreen(
+        key: userScopeKey,
         initialTab: nav.currentTab ?? 'dashboard',
         initialTargetId: nav.pageParams['targetId']?.toString(),
       );
     }
     if (currentPage == 'institute-home') {
-      return const InstituteHomeScreen();
+      return InstituteHomeScreen(key: userScopeKey);
     }
     if (currentPage == 'institute-login') {
       return const InstituteLoginScreen();
@@ -145,11 +170,11 @@ class AppRootView extends StatelessWidget {
       return ForgotPasswordScreen(initialRole: role);
     }
     if (currentPage == 'students-crud') {
-      return const StudentsCrudScreen();
+      return StudentsCrudScreen(key: userScopeKey);
     }
     if (currentPage == 'classroom-hub') {
       final role = auth.currentUser?.role ?? 'student';
-      return ClassroomHubScreen(userRole: role);
+      return ClassroomHubScreen(key: userScopeKey, userRole: role);
     }
 
     // Default: Public Home Page with Navbar and Footer
