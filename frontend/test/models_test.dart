@@ -88,7 +88,7 @@ void main() {
         topic: 'Normalization',
       );
       expect(lecture.room, 'Hall 302');
-      expect(lecture.status, 'Scheduled');
+      expect(lecture.status, 'Upcoming');
     });
   });
 }

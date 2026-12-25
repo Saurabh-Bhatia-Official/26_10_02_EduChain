@@ -56,6 +56,88 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
   bool _loadingSubmissions = false;
   bool _fetchingSubmissions = false;
 
+  Map<String, dynamic>? _studentDashboardStats;
+  Map<String, dynamic>? _attendanceData;
+  bool _loadingAttendance = false;
+  List<Map<String, dynamic>> _materials = [];
+  bool _loadingMaterials = false;
+  List<Map<String, dynamic>> _publishedExamResults = [];
+  List<Map<String, dynamic>> _myAssignmentResults = [];
+  bool _loadingResults = false;
+  List<Map<String, dynamic>> _myClasses = [];
+  bool _loadingClasses = false;
+
+  Future<void> _fetchStudentDashboardStats() async {
+    try {
+      final res = await ApiService().getStudentDashboardStats();
+      if (mounted) setState(() => _studentDashboardStats = res);
+    } catch (_) {}
+  }
+
+  Future<void> _fetchAttendance() async {
+    setState(() => _loadingAttendance = true);
+    try {
+      final res = await ApiService().getMyAttendance();
+      if (mounted) {
+        setState(() {
+          _attendanceData = res;
+          _loadingAttendance = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingAttendance = false);
+    }
+  }
+
+  Future<void> _fetchMaterials() async {
+    setState(() => _loadingMaterials = true);
+    try {
+      final res = await ApiService().getStudyMaterials();
+      if (mounted) {
+        setState(() {
+          _materials = res;
+          _loadingMaterials = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingMaterials = false);
+    }
+  }
+
+  Future<void> _fetchResults() async {
+    setState(() => _loadingResults = true);
+    try {
+      final results = await Future.wait([
+        ApiService().getMyExamResults(),
+        ApiService().getMyResults(),
+      ]);
+      if (mounted) {
+        setState(() {
+          _publishedExamResults = results[0];
+          _myAssignmentResults = results[1];
+          _loadingResults = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingResults = false);
+    }
+  }
+
+  Future<void> _fetchMyClasses() async {
+    setState(() => _loadingClasses = true);
+    try {
+      final res = await ApiService().getClasses();
+      if (mounted) {
+        setState(() {
+          _myClasses = res;
+          _loadingClasses = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingClasses = false);
+    }
+  }
+
   Future<void> _fetchSubmissionsData({bool showLoading = true}) async {
     if (_fetchingSubmissions) return;
     _fetchingSubmissions = true;
@@ -79,12 +161,18 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
   void initState() {
     super.initState();
     _activeTab = widget.initialTab.isNotEmpty ? widget.initialTab : 'dashboard';
+    _fetchStudentDashboardStats();
+    _fetchAttendance();
+    _fetchMaterials();
+    _fetchResults();
+    _fetchMyClasses();
     _fetchOnlineExams();
     _fetchSubmissionsData();
     _fetchUpcomingMeetings();
     _meetingRefreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       _fetchUpcomingMeetings();
       _fetchSubmissionsData(showLoading: false);
+      _fetchMyClasses();
     });
   }
 
@@ -97,6 +185,14 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
         _fetchOnlineExams();
       } else if (_activeTab == 'my-submissions') {
         _fetchSubmissionsData();
+      } else if (_activeTab == 'attendance') {
+        _fetchAttendance();
+      } else if (_activeTab == 'materials') {
+        _fetchMaterials();
+      } else if (_activeTab == 'grades') {
+        _fetchResults();
+      } else if (_activeTab == 'schedule') {
+        _fetchMyClasses();
       }
     }
   }
@@ -171,12 +267,12 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
       _selectedAnswers.clear();
       _flaggedQuestions.clear();
 
-      if (attemptRes['answers'] is Map) {
-        final existing = attemptRes['answers'] as Map;
+      final savedMap = attemptRes['savedAnswers'] ?? attemptRes['answers'];
+      if (savedMap is Map) {
         for (var i = 0; i < _liveQuestions.length; i++) {
           final qId = _liveQuestions[i]['id']?.toString() ?? '';
-          if (existing.containsKey(qId)) {
-            _selectedAnswers[i + 1] = existing[qId].toString();
+          if (savedMap.containsKey(qId)) {
+            _selectedAnswers[i + 1] = savedMap[qId].toString();
           }
         }
       }
@@ -234,10 +330,14 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
       if (mounted) {
         setState(() {
           _submittingExam = false;
-          _examAttempt = result['attempt'] as Map<String, dynamic>?;
+          _examAttempt = (result['attempt'] is Map<String, dynamic>)
+              ? result['attempt'] as Map<String, dynamic>
+              : result;
           _activeTab = 'exam-submitted';
         });
         _fetchOnlineExams();
+        _fetchResults();
+        _fetchStudentDashboardStats();
       }
     } catch (e) {
       if (mounted) {
@@ -860,7 +960,7 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    user?.name ?? 'Rahul Sharma',
+                    user?.name.isNotEmpty == true ? user!.name : 'Student',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -871,7 +971,7 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Class: ${user?.className ?? "BCA - Sem 3"} • Roll No: ${user?.rollNumber ?? "1023"}',
+                    'Class: ${user?.className?.isNotEmpty == true ? user!.className! : "Not set"} • Roll No: ${user?.rollNumber?.isNotEmpty == true ? user!.rollNumber! : "Not set"}',
                     style: const TextStyle(fontSize: 13, color: Colors.white70),
                   ),
                 ],
@@ -888,9 +988,9 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                     color: Colors.white.withValues(alpha: 0.18),
                   ),
                 ),
-                child: const Column(
+                child: Column(
                   children: [
-                    Text(
+                    const Text(
                       'TERM STATUS',
                       style: TextStyle(
                         color: Colors.white70,
@@ -899,8 +999,8 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                       ),
                     ),
                     Text(
-                      'Semester 3',
-                      style: TextStyle(
+                      user?.semester?.isNotEmpty == true ? user!.semester! : 'Not set',
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
@@ -934,37 +1034,57 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
         _buildUpcomingMeetingsCard(),
         const SizedBox(height: 24),
 
-        // 4 KPI Cards
+        // 4 KPI Cards (Live database stats)
         LayoutBuilder(
           builder: (context, constraints) {
+            final hasAtt = _studentDashboardStats?['hasAttendanceData'] == true &&
+                _studentDashboardStats?['attendanceRate'] != null;
+            final attVal = hasAtt
+                ? '${(_studentDashboardStats!['attendanceRate'] as num).toStringAsFixed(1)}%'
+                : 'No data';
+            final attSub = hasAtt
+                ? '${_studentDashboardStats!['attendancePresentCount']} / ${_studentDashboardStats!['attendanceTotalCount']} sessions'
+                : 'No attendance recorded';
+
+            final avgPct = _studentDashboardStats?['averageExamPercentage'];
+            final releasedCount = (_studentDashboardStats?['releasedExamCount'] as num?)?.toInt() ?? 0;
+            final scoreVal = avgPct != null ? '${(avgPct as num).toStringAsFixed(1)}%' : 'No results';
+            final scoreSub = releasedCount > 0 ? '$releasedCount published exam(s)' : 'No released exams yet';
+
+            final enrolledCourses = (_studentDashboardStats?['totalEnrolledCourses'] as num?)?.toInt() ?? 0;
+            final upcomingExams = (_studentDashboardStats?['upcomingExams'] as num?)?.toInt() ?? 0;
+            final nextExamTitle = _studentDashboardStats?['nextExamTitle']?.toString();
+
             final metrics = [
               MetricCard(
                 title: 'Attendance',
-                value: '92.4%',
+                value: attVal,
                 icon: Icons.check_circle_outline,
                 color: AppColors.accentGreen,
-                subtitle: 'Above 75% requirement',
+                subtitle: attSub,
               ),
               MetricCard(
-                title: 'Current CGPA',
-                value: '3.82 / 4.0',
+                title: 'Average Score',
+                value: scoreVal,
                 icon: Icons.emoji_events_outlined,
                 color: AppColors.accentOrange,
-                subtitle: 'Top 5% of class',
+                subtitle: scoreSub,
               ),
               MetricCard(
                 title: 'Enrolled Courses',
-                value: '6 Subjects',
+                value: '$enrolledCourses',
                 icon: Icons.menu_book,
                 color: AppColors.studentPrimary,
-                subtitle: '22 Total Credits',
+                subtitle: enrolledCourses > 0 ? 'Active enrollments' : 'Not enrolled yet',
               ),
               MetricCard(
                 title: 'Upcoming Exams',
-                value: '2 Tests',
+                value: '$upcomingExams',
                 icon: Icons.assignment_outlined,
                 color: AppColors.primary,
-                subtitle: 'Next: DBMS Mid-Term',
+                subtitle: nextExamTitle != null && nextExamTitle.isNotEmpty
+                    ? 'Next: $nextExamTitle'
+                    : 'No pending exams',
               ),
             ];
             final columns = constraints.maxWidth >= 1000
@@ -1016,33 +1136,39 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          "Today's Lectures",
+                          'Scheduled Lectures',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                         const SizedBox(height: 16),
-                        _buildLectureItem(
-                          '10:00 AM - 11:30 AM',
-                          'Database Systems (CS-301)',
-                          'Hall 302 • Dr. Amit Sharma',
-                          'Scheduled',
-                        ),
-                        const Divider(color: AppColors.border),
-                        _buildLectureItem(
-                          '11:45 AM - 01:15 PM',
-                          'Data Structures & Algorithms',
-                          'Lab 2 • Prof. Rajesh Gupta',
-                          'In Progress',
-                        ),
-                        const Divider(color: AppColors.border),
-                        _buildLectureItem(
-                          '02:00 PM - 03:30 PM',
-                          'Computer Networks (CS-303)',
-                          'Hall 105 • Prof. Sunita Rao',
-                          'Upcoming',
-                        ),
+                        if (_myClasses.isEmpty)
+                          const Text(
+                            'No lectures scheduled for your enrolled courses yet.',
+                            style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+                          )
+                        else
+                          ..._myClasses.take(5).toList().asMap().entries.map((entry) {
+                            final idx = entry.key;
+                            final cls = entry.value;
+                            final timeLabel = '${cls['classDate'] ?? ''} ${cls['startTime'] ?? ''} - ${cls['endTime'] ?? ''}'.trim();
+                            final sub = [
+                              if ((cls['room']?.toString() ?? '').isNotEmpty) cls['room'].toString(),
+                              if ((cls['instructorName']?.toString() ?? '').isNotEmpty) cls['instructorName'].toString(),
+                            ].join(' • ');
+                            return Column(
+                              children: [
+                                if (idx > 0) const Divider(color: AppColors.border),
+                                _buildLectureItem(
+                                  timeLabel,
+                                  cls['title']?.toString() ?? 'Lecture',
+                                  sub.isNotEmpty ? sub : 'Instructor TBD',
+                                  cls['status']?.toString() ?? 'Upcoming',
+                                ),
+                              ],
+                            );
+                          }),
                       ],
                     ),
                   ),
@@ -1572,7 +1698,7 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    user?.name ?? 'Rahul Sharma',
+                    user?.name.isNotEmpty == true ? user!.name : 'Student',
                     style: const TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
@@ -1580,12 +1706,12 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Roll Number: ${user?.rollNumber ?? "1023"} • ${user?.className ?? "BCA - Sem 3"}',
+                    'Roll Number: ${user?.rollNumber?.isNotEmpty == true ? user!.rollNumber! : "Not set"} • ${user?.className?.isNotEmpty == true ? user!.className! : "Not set"}',
                     style: const TextStyle(color: AppColors.textMuted),
                   ),
                   const SizedBox(height: 6),
                   const StatusBadge(
-                    label: 'Enrolled & Verified',
+                    label: 'Enrolled',
                     status: 'active',
                   ),
                 ],
@@ -1602,30 +1728,36 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
           const SizedBox(height: 14),
           _buildInfoRow(
             'Registered Email',
-            user?.email ?? 'rahul@institute.com',
+            user?.email.isNotEmpty == true ? user!.email : 'Not provided',
           ),
           _buildInfoRow(
             'Course / Degree',
-            user?.course ?? 'Bachelor of Computer Applications',
+            user?.course?.isNotEmpty == true ? user!.course! : 'Not provided',
           ),
-          _buildInfoRow('Current Semester', user?.semester ?? 'Semester 3'),
+          _buildInfoRow(
+            'Current Semester',
+            user?.semester?.isNotEmpty == true ? user!.semester! : 'Not provided',
+          ),
           _buildInfoRow(
             'Institute Name',
-            user?.instituteName ?? 'Apex Institute of Technology',
+            user?.instituteName?.isNotEmpty == true ? user!.instituteName! : 'Not provided',
           ),
-          _buildInfoRow('Institute Code', user?.instituteCode ?? 'INST-2025'),
+          _buildInfoRow(
+            'Institute Code',
+            user?.instituteCode?.isNotEmpty == true ? user!.instituteCode! : 'Not provided',
+          ),
           const SizedBox(height: 24),
           const Text(
             'Parent / Guardian Details',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 14),
-          _buildInfoRow('Father Name', user?.fatherName ?? 'Rakesh Sharma'),
-          _buildInfoRow('Father Phone', user?.fatherPhone ?? '+91 98765 43210'),
-          _buildInfoRow('Mother Name', user?.motherName ?? 'Pooja Sharma'),
+          _buildInfoRow('Father Name', user?.fatherName?.isNotEmpty == true ? user!.fatherName! : 'Not provided'),
+          _buildInfoRow('Father Phone', user?.fatherPhone?.isNotEmpty == true ? user!.fatherPhone! : 'Not provided'),
+          _buildInfoRow('Mother Name', user?.motherName?.isNotEmpty == true ? user!.motherName! : 'Not provided'),
           _buildInfoRow(
             'Residential Address',
-            user?.address ?? '123, Green Park, Delhi - 110016',
+            user?.address?.isNotEmpty == true ? user!.address! : 'Not provided',
           ),
         ],
       ),
@@ -1663,20 +1795,23 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
     );
   }
 
-  // 3. Attendance Tab
+  // 3. Attendance Tab (Live from /api/attendance/my)
   Widget _buildAttendanceTab() {
-    final subjects = [
-      {'name': 'Database Systems', 'held': 40, 'attended': 38, 'rate': 95.0},
-      {
-        'name': 'Data Structures & Algorithms',
-        'held': 44,
-        'attended': 40,
-        'rate': 90.9,
-      },
-      {'name': 'Operating Systems', 'held': 36, 'attended': 32, 'rate': 88.8},
-      {'name': 'Web Technologies', 'held': 35, 'attended': 33, 'rate': 94.2},
-      {'name': 'Applied Mathematics', 'held': 38, 'attended': 34, 'rate': 89.4},
-    ];
+    final hasData = _attendanceData?['hasData'] == true;
+    final overallRate = (_attendanceData?['overallRate'] as num?)?.toDouble();
+    final totalSessions = (_attendanceData?['totalSessions'] as num?)?.toInt() ?? 0;
+    final presentCount = (_attendanceData?['presentCount'] as num?)?.toInt() ?? 0;
+    final lateCount = (_attendanceData?['lateCount'] as num?)?.toInt() ?? 0;
+    final absentCount = (_attendanceData?['absentCount'] as num?)?.toInt() ?? 0;
+    final eligible = _attendanceData?['eligible'] != false;
+    final subjects = ((_attendanceData?['subjects'] as List?) ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final records = ((_attendanceData?['records'] as List?) ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1695,30 +1830,42 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Cumulative Attendance',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textMuted,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Cumulative Attendance',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.refresh, size: 18),
+                          onPressed: _fetchAttendance,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      '92.4%',
+                    const SizedBox(height: 6),
+                    Text(
+                      hasData && overallRate != null
+                          ? '${overallRate.toStringAsFixed(1)}%'
+                          : 'No Data',
                       style: TextStyle(
                         fontSize: 36,
                         fontWeight: FontWeight.w900,
-                        color: AppColors.accentGreen,
+                        color: !hasData
+                            ? AppColors.textMuted
+                            : (eligible ? AppColors.accentGreen : AppColors.error),
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Status: Eligible for final examinations (Threshold: 75%)',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textMuted,
-                      ),
+                    Text(
+                      hasData
+                          ? 'Present: $presentCount • Late: $lateCount • Absent: $absentCount ($totalSessions total)'
+                          : 'No attendance sessions recorded yet.',
+                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                     ),
                   ],
                 ),
@@ -1737,29 +1884,11 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                 child: const Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Attendance Rules',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
+                    Text('Attendance Rules', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                     SizedBox(height: 8),
-                    Text(
-                      '• Minimum 75% attendance mandatory in each course to sit for semester exams.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
+                    Text('• Minimum 75% attendance mandatory in each course to sit for semester exams.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                     SizedBox(height: 4),
-                    Text(
-                      '• Medical leaves must be approved by class coordinator within 3 working days.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
+                    Text('• Attendance is recorded automatically when joining live classes or marked by instructors.', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                   ],
                 ),
               ),
@@ -1767,7 +1896,6 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
           ],
         ),
         const SizedBox(height: 24),
-
         Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
@@ -1778,51 +1906,56 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Course Attendance Breakdown',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-              ),
+              const Text('Course Attendance Breakdown', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               const SizedBox(height: 16),
-              ...subjects.map((s) {
-                final rate = s['rate'] as double;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            s['name'] as String,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
-                            ),
-                          ),
-                          Text(
-                            '${s['attended']} / ${s['held']} (${rate.toStringAsFixed(1)}%)',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      LinearProgressIndicator(
-                        value: rate / 100,
-                        backgroundColor: AppColors.bgPage,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          rate >= 75 ? AppColors.accentGreen : AppColors.error,
+              if (_loadingAttendance)
+                const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+              else if (subjects.isEmpty)
+                const Text('No course attendance records yet.', style: TextStyle(color: AppColors.textMuted))
+              else
+                ...subjects.map((s) {
+                  final rate = (s['rate'] as num?)?.toDouble() ?? 0.0;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(s['name']?.toString() ?? 'Subject', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                            Text('${s['attended']} / ${s['held']} (${rate.toStringAsFixed(1)}%)', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                          ],
                         ),
-                        minHeight: 8,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ],
-                  ),
-                );
-              }),
+                        const SizedBox(height: 6),
+                        LinearProgressIndicator(
+                          value: (rate / 100).clamp(0.0, 1.0),
+                          backgroundColor: AppColors.bgPage,
+                          valueColor: AlwaysStoppedAnimation<Color>(rate >= 75 ? AppColors.accentGreen : AppColors.error),
+                          minHeight: 8,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              if (records.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                const Divider(color: AppColors.border),
+                const SizedBox(height: 12),
+                const Text('Session History', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                ...records.take(20).map((r) {
+                  final st = r['status']?.toString() ?? '';
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(r['classTitle']?.toString() ?? 'Session'),
+                    subtitle: Text('${r['subject'] ?? ''} • ${r['joinTime']?.toString().split('T').first ?? 'N/A'}'),
+                    trailing: StatusBadge(label: st, status: st.toLowerCase()),
+                  );
+                }),
+              ],
             ],
           ),
         ),
@@ -1830,46 +1963,8 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
     );
   }
 
-  // 4. Grades Tab
+  // 4. Grades & Published Results Tab (Live from /api/portal/exams/my-results & /api/assignments/my-results)
   Widget _buildGradesTab() {
-    final grades = [
-      {
-        'code': 'CS-301',
-        'title': 'Database Management Systems',
-        'credits': 4,
-        'grade': 'A+',
-        'score': 92,
-      },
-      {
-        'code': 'CS-302',
-        'title': 'Data Structures & Algorithms',
-        'credits': 4,
-        'grade': 'A',
-        'score': 88,
-      },
-      {
-        'code': 'CS-303',
-        'title': 'Operating Systems',
-        'credits': 4,
-        'grade': 'B+',
-        'score': 79,
-      },
-      {
-        'code': 'CS-304',
-        'title': 'Web Technologies & Frameworks',
-        'credits': 3,
-        'grade': 'A+',
-        'score': 95,
-      },
-      {
-        'code': 'MA-301',
-        'title': 'Applied Numerical Mathematics',
-        'credits': 4,
-        'grade': 'A',
-        'score': 85,
-      },
-    ];
-
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
@@ -1886,96 +1981,86 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
               const Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Semester Grade Report',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                  ),
-                  Text(
-                    'Semester 2 Result Card • Official Transcript',
-                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-                  ),
+                  Text('Published Results & Grade Report', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  Text('Official published examination and evaluated assignment results', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                 ],
               ),
-              ElevatedButton.icon(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Grade report downloaded as PDF!'),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.download, size: 16),
-                label: const Text('Download PDF'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.studentPrimary,
-                ),
-              ),
+              IconButton(icon: const Icon(Icons.refresh), onPressed: _fetchResults),
             ],
           ),
-          const SizedBox(height: 24),
-          const Divider(color: AppColors.border),
-          ...grades.map((g) {
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        g['title'] as String,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                        ),
-                      ),
-                      Text(
-                        '${g['code']} • Credits: ${g['credits']}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Row(
-                    children: [
-                      Text(
-                        '${g['score']}%',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.studentPrimary.withValues(
-                            alpha: 0.1,
-                          ),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          g['grade'] as String,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.studentPrimary,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+          const SizedBox(height: 20),
+          if (_loadingResults)
+            const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+          else if (_publishedExamResults.isEmpty && _myAssignmentResults.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 28),
+              child: Center(
+                child: Text(
+                  'No published exam or assignment results available yet.',
+                  style: TextStyle(color: AppColors.textMuted),
+                ),
               ),
-            );
-          }),
+            )
+          else ...[
+            if (_publishedExamResults.isNotEmpty) ...[
+              const Text('Examination Results', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              ..._publishedExamResults.map((r) {
+                final passed = r['passed'] == true;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(r['title']?.toString() ?? 'Exam', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                            Text('${r['courseCode'] ?? ''} • ${r['courseName'] ?? ''}', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                          ],
+                        ),
+                      ),
+                      Text('${r['obtainedMarks']} / ${r['totalMarks']} (${r['percentage']}%)', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      const SizedBox(width: 12),
+                      StatusBadge(label: passed ? 'PASSED' : 'FAILED', status: passed ? 'active' : 'inactive'),
+                    ],
+                  ),
+                );
+              }),
+              const Divider(color: AppColors.border, height: 28),
+            ],
+            if (_myAssignmentResults.isNotEmpty) ...[
+              const Text('Evaluated Assignments', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              ..._myAssignmentResults.map((r) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(r['assignmentTitle']?.toString() ?? 'Assignment', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                            Text(
+                              [
+                                if ((r['courseName']?.toString() ?? '').isNotEmpty) r['courseName'].toString(),
+                                if ((r['instructorFeedback']?.toString() ?? '').isNotEmpty) 'Feedback: ${r['instructorFeedback']}',
+                              ].join(' • '),
+                              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text('${r['marksObtained']} / ${r['maximumMarks']}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.studentPrimary)),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ],
         ],
       ),
     );
@@ -2142,7 +2227,7 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                 child: CircularProgressIndicator(),
               ),
             )
-          else if (doneList.isEmpty)
+          else if (doneList.isEmpty && assignedList.isEmpty && missingList.isEmpty)
             Center(
               child: Padding(
                 padding: const EdgeInsets.all(40),
@@ -2155,7 +2240,7 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      'No assignments turned in yet.',
+                      'No assignments available yet.',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: AppColors.textMuted,
@@ -2163,29 +2248,83 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Complete assigned coursework from your classes to see your submission history.',
+                      'When your instructors publish assignments for your enrolled courses or classrooms, they will appear here.',
                       style: TextStyle(
                         fontSize: 12,
                         color: AppColors.textMuted,
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      icon: const Icon(Icons.assignment_turned_in_outlined),
-                      label: const Text('View Pending Assignments'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.studentPrimary,
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: () =>
-                          setState(() => _activeTab = 'assignments'),
-                    ),
                   ],
                 ),
               ),
             )
-          else
-            ListView.builder(
+          else ...[
+            if (assignedList.isNotEmpty || missingList.isNotEmpty) ...[
+              const Text(
+                'Pending & Due Assignments',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 10),
+              ...[...missingList, ...assignedList].map((raw) {
+                final item = raw as Map<String, dynamic>;
+                final isMissing = missingList.contains(raw);
+                final title = item['title']?.toString() ?? 'Assignment';
+                final classroomName = item['classroomName']?.toString() ?? item['courseName']?.toString() ?? 'Course';
+                final dueDate = item['dueDate']?.toString().split('T').first ?? 'TBD';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: isMissing ? const Color(0xFFFEF2F2) : const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: isMissing ? Colors.red.shade200 : Colors.blue.shade200),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                              const SizedBox(height: 2),
+                              Text('$classroomName • Due: $dueDate • Max Marks: ${item['maximumMarks'] ?? item['pointsPossible'] ?? 100}',
+                                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                            ],
+                          ),
+                        ),
+                        ElevatedButton(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => AssignmentViewScreen(
+                                  assignmentId: item['id'].toString(),
+                                  classroomId: item['classroomId']?.toString() ?? '',
+                                  userRole: 'student',
+                                ),
+                              ),
+                            ).then((_) => _fetchSubmissionsData());
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isMissing ? AppColors.error : AppColors.studentPrimary,
+                          ),
+                          child: Text(isMissing ? 'Submit Late' : 'Open & Submit'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+              const SizedBox(height: 18),
+            ],
+            if (doneList.isNotEmpty) ...[
+              const Text(
+                'Submitted & Evaluated History',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 10),
+              ListView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: doneList.length,
@@ -2370,213 +2509,15 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                 );
               },
             ),
+            ],
+          ],
         ],
       ),
     );
   }
 
-  // 5. Schedule Tab
+  // 5. Schedule Tab (Live from /api/classes)
   Widget _buildScheduleTab() {
-    final days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-    final scheduleMap = {
-      'Mon': [
-        {
-          'time': '09:00 - 10:30',
-          'course': 'Database Systems',
-          'room': 'Hall 302',
-          'faculty': 'Dr. Amit Sharma',
-        },
-        {
-          'time': '11:00 - 12:30',
-          'course': 'Data Structures Lab',
-          'room': 'Lab 1',
-          'faculty': 'Prof. Rajesh Gupta',
-        },
-      ],
-      'Tue': [
-        {
-          'time': '10:00 - 11:30',
-          'course': 'Operating Systems',
-          'room': 'Hall 105',
-          'faculty': 'Prof. Sunita Rao',
-        },
-        {
-          'time': '01:00 - 02:30',
-          'course': 'Web Technologies',
-          'room': 'Lab 3',
-          'faculty': 'Dr. Amit Sharma',
-        },
-      ],
-      'Wed': [
-        {
-          'time': '09:00 - 10:30',
-          'course': 'Applied Mathematics',
-          'room': 'Hall 201',
-          'faculty': 'Dr. Ramanujan',
-        },
-        {
-          'time': '11:00 - 12:30',
-          'course': 'Database Lab',
-          'room': 'Lab 2',
-          'faculty': 'Dr. Amit Sharma',
-        },
-      ],
-      'Thu': [
-        {
-          'time': '10:00 - 11:30',
-          'course': 'Data Structures & Algorithms',
-          'room': 'Hall 302',
-          'faculty': 'Prof. Rajesh Gupta',
-        },
-      ],
-      'Fri': [
-        {
-          'time': '09:00 - 10:30',
-          'course': 'Web Development Workshop',
-          'room': 'Seminar Hall',
-          'faculty': 'Guest Faculty',
-        },
-      ],
-    };
-
-    final currentList = scheduleMap[_selectedDay] ?? [];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: days.map((d) {
-            final isSel = _selectedDay == d;
-            return Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ElevatedButton(
-                onPressed: () => setState(() => _selectedDay = d),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: isSel
-                      ? AppColors.studentPrimary
-                      : Colors.white,
-                  foregroundColor: isSel ? Colors.white : AppColors.textMain,
-                  elevation: 0,
-                  side: BorderSide(
-                    color: isSel ? AppColors.studentPrimary : AppColors.border,
-                  ),
-                ),
-                child: Text(d),
-              ),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 20),
-        Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                "$_selectedDay's Timetable",
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 16),
-              ...currentList.map(
-                (c) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.bgPage,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              c['course']!,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${c['room']} • Faculty: ${c['faculty']}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            c['time']!,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.studentPrimary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  // 6. Materials Tab
-  Widget _buildMaterialsTab() {
-    final materials = [
-      {
-        'title': 'Relational Schema & 3NF Normalization.pdf',
-        'course': 'Database Systems',
-        'size': '4.2 MB',
-        'date': 'May 02, 2025',
-      },
-      {
-        'title': 'Balanced BST & Graph Algorithms.pdf',
-        'course': 'Algorithms',
-        'size': '6.8 MB',
-        'date': 'Apr 28, 2025',
-      },
-      {
-        'title': 'Virtual Memory & Page Replacement.pdf',
-        'course': 'Operating Systems',
-        'size': '3.1 MB',
-        'date': 'Apr 24, 2025',
-      },
-      {
-        'title': 'REST API Architecture & JSON Schemas.pdf',
-        'course': 'Web Technologies',
-        'size': '2.5 MB',
-        'date': 'Apr 20, 2025',
-      },
-    ];
-
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
@@ -2587,84 +2528,204 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Lecture Materials & Resources',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Download notes, slides and reference materials uploaded by instructors.',
-            style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-          ),
-          const SizedBox(height: 20),
-          ...materials.map((m) {
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.bgPage,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Expanded(
+                child: Text(
+                  'My Lecture Schedule',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  overflow: TextOverflow.ellipsis,
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.error.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(
-                            Icons.picture_as_pdf,
-                            color: AppColors.error,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Column(
+              ),
+              IconButton(icon: const Icon(Icons.refresh), onPressed: _fetchMyClasses),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (_loadingClasses)
+            const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+          else if (_myClasses.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 28),
+              child: Center(
+                child: Text(
+                  'No lectures scheduled for your enrolled courses or batches yet.',
+                  style: TextStyle(color: AppColors.textMuted),
+                ),
+              ),
+            )
+          else
+            ..._myClasses.map((c) {
+              final meetUrl = c['googleMeetUrl']?.toString() ?? '';
+              final canJoin = c['canJoin'] == true && meetUrl.isNotEmpty;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.bgPage,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            Text(c['title']?.toString() ?? 'Lecture', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                            const SizedBox(height: 4),
                             Text(
-                              m['title']!,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13,
-                              ),
+                              [
+                                if ((c['room']?.toString() ?? '').isNotEmpty) c['room'].toString(),
+                                if ((c['instructorName']?.toString() ?? '').isNotEmpty) 'Faculty: ${c['instructorName']}',
+                                if ((c['topic']?.toString() ?? '').isNotEmpty) 'Topic: ${c['topic']}',
+                              ].join(' • '),
+                              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${m['course']} • ${m['size']} • Uploaded: ${m['date']}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textMuted,
+                              '${c['classDate'] ?? ''} • ${c['startTime'] ?? ''} - ${c['endTime'] ?? ''}',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.studentPrimary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          StatusBadge(label: c['status']?.toString() ?? 'Upcoming', status: (c['status']?.toString() ?? 'upcoming').toLowerCase()),
+                          if (canJoin) ...[
+                            const SizedBox(width: 8),
+                            ElevatedButton(
+                              onPressed: () async {
+                                final uri = Uri.tryParse(meetUrl);
+                                if (uri != null) {
+                                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                                }
+                              },
+                              child: const Text('Join Meet'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  // 6. Materials Tab (Live from /api/materials)
+  Widget _buildMaterialsTab() {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Lecture Materials & Resources', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  SizedBox(height: 4),
+                  Text('Download notes, slides and reference materials for your enrolled courses.', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                ],
+              ),
+              IconButton(icon: const Icon(Icons.refresh), onPressed: _fetchMaterials),
+            ],
+          ),
+          const SizedBox(height: 20),
+          if (_loadingMaterials)
+            const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+          else if (_materials.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 28),
+              child: Center(
+                child: Text(
+                  'No study materials uploaded for your enrolled courses yet.',
+                  style: TextStyle(color: AppColors.textMuted),
+                ),
+              ),
+            )
+          else
+            ..._materials.map((m) {
+              final url = m['fileUrl']?.toString() ?? '';
+              final sizeBytes = (m['fileSize'] as num?)?.toInt();
+              final sizeLabel = sizeBytes != null && sizeBytes > 0
+                  ? '${(sizeBytes / (1024 * 1024)).toStringAsFixed(2)} MB'
+                  : '';
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.bgPage,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: AppColors.error.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(Icons.description_outlined, color: AppColors.error, size: 20),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(m['title']?.toString() ?? 'Material', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    [
+                                      if ((m['courseName']?.toString() ?? '').isNotEmpty) m['courseName'].toString(),
+                                      if (sizeLabel.isNotEmpty) sizeLabel,
+                                      if ((m['uploadedByName']?.toString() ?? '').isNotEmpty) 'By: ${m['uploadedByName']}',
+                                      if ((m['createdAt']?.toString() ?? '').isNotEmpty) m['createdAt'].toString().split('T').first,
+                                    ].join(' • '),
+                                    style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.download,
-                        color: AppColors.studentPrimary,
                       ),
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Downloading ${m["title"]}...'),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
+                      if (url.isNotEmpty)
+                        IconButton(
+                          icon: const Icon(Icons.download, color: AppColors.studentPrimary),
+                          tooltip: 'Open / Download',
+                          onPressed: () async {
+                            final uri = Uri.tryParse(url);
+                            if (uri != null) {
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            }
+                          },
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          }),
+              );
+            }),
         ],
       ),
     );
@@ -2832,7 +2893,7 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                 child: CircularProgressIndicator(),
               ),
             )
-          else if (doneList.isEmpty)
+          else if (doneList.isEmpty && assignedList.isEmpty && missingList.isEmpty)
             Center(
               child: Padding(
                 padding: const EdgeInsets.all(40),
@@ -2845,7 +2906,7 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      'No assignments turned in yet.',
+                      'No assignments available yet.',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: AppColors.textMuted,
@@ -2853,29 +2914,83 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Complete assigned coursework from your classes to see your submission history.',
+                      'When your instructors publish assignments for your enrolled courses or classrooms, they will appear here.',
                       style: TextStyle(
                         fontSize: 12,
                         color: AppColors.textMuted,
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      icon: const Icon(Icons.assignment_turned_in_outlined),
-                      label: const Text('View Pending Assignments'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.studentPrimary,
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: () =>
-                          setState(() => _activeTab = 'assignments'),
-                    ),
                   ],
                 ),
               ),
             )
-          else
-            ListView.builder(
+          else ...[
+            if (assignedList.isNotEmpty || missingList.isNotEmpty) ...[
+              const Text(
+                'Pending & Due Assignments',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 10),
+              ...[...missingList, ...assignedList].map((raw) {
+                final item = raw as Map<String, dynamic>;
+                final isMissing = missingList.contains(raw);
+                final title = item['title']?.toString() ?? 'Assignment';
+                final classroomName = item['classroomName']?.toString() ?? item['courseName']?.toString() ?? 'Course';
+                final dueDate = item['dueDate']?.toString().split('T').first ?? 'TBD';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: isMissing ? const Color(0xFFFEF2F2) : const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: isMissing ? Colors.red.shade200 : Colors.blue.shade200),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                              const SizedBox(height: 2),
+                              Text('$classroomName • Due: $dueDate • Max Marks: ${item['maximumMarks'] ?? item['pointsPossible'] ?? 100}',
+                                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                            ],
+                          ),
+                        ),
+                        ElevatedButton(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => AssignmentViewScreen(
+                                  assignmentId: item['id'].toString(),
+                                  classroomId: item['classroomId']?.toString() ?? '',
+                                  userRole: 'student',
+                                ),
+                              ),
+                            ).then((_) => _fetchSubmissionsData());
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isMissing ? AppColors.error : AppColors.studentPrimary,
+                          ),
+                          child: Text(isMissing ? 'Submit Late' : 'Open & Submit'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+              const SizedBox(height: 18),
+            ],
+            if (doneList.isNotEmpty) ...[
+              const Text(
+                'Submitted & Evaluated History',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 10),
+              ListView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: doneList.length,
@@ -3053,166 +3168,16 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                 );
               },
             ),
+            ],
+          ],
         ],
       ),
     );
   }
 
-  // 7. Timetable Tab
+  // 7. Timetable Tab (Live from /api/classes)
   Widget _buildTimetableTab() {
-    const days = [
-      _StudentTimetableDay('Mon', 'Monday', [
-        _StudentTimetableSession('09:00 AM', 'DBMS', 'H-302'),
-        _StudentTimetableSession('11:00 AM', 'DSA Lab', 'L-1', type: 'LAB'),
-        _StudentTimetableSession('02:00 PM', 'Web Technologies', 'H-102'),
-      ]),
-      _StudentTimetableDay('Tue', 'Tuesday', [
-        _StudentTimetableSession('10:00 AM', 'Operating Systems', 'H-105'),
-        _StudentTimetableSession(
-          '01:00 PM',
-          'Web Technologies Lab',
-          'L-3',
-          type: 'LAB',
-        ),
-        _StudentTimetableSession('03:00 PM', 'Mathematics', 'H-201'),
-      ]),
-      _StudentTimetableDay('Wed', 'Wednesday', [
-        _StudentTimetableSession('09:00 AM', 'Mathematics', 'H-201'),
-        _StudentTimetableSession('11:00 AM', 'DBMS Lab', 'L-2', type: 'LAB'),
-        _StudentTimetableSession(
-          '02:00 PM',
-          'Data Structures & Algorithms',
-          'H-302',
-        ),
-      ]),
-      _StudentTimetableDay('Thu', 'Thursday', [
-        _StudentTimetableSession(
-          '10:00 AM',
-          'Data Structures & Algorithms',
-          'H-302',
-        ),
-        _StudentTimetableSession(
-          '01:00 PM',
-          'Operating Systems Lab',
-          'L-1',
-          type: 'LAB',
-        ),
-        _StudentTimetableSession('03:00 PM', 'DBMS', 'H-302'),
-      ]),
-      _StudentTimetableDay('Fri', 'Friday', [
-        _StudentTimetableSession(
-          '09:00 AM',
-          'Workshop',
-          'Seminar Hall',
-          type: 'WORKSHOP',
-        ),
-        _StudentTimetableSession(
-          '02:00 PM',
-          'Faculty Mentoring',
-          null,
-          type: 'MENTORING',
-        ),
-      ]),
-    ];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildStudentPageHeader(
-          eyebrow: 'ACADEMIC PLANNER',
-          title: 'Weekly timetable',
-          subtitle: 'BCA Semester 3 · Section A',
-          icon: Icons.calendar_view_week_outlined,
-          tag: '14 SESSIONS',
-        ),
-        const SizedBox(height: 16),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Your week at a glance',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          'Lectures, labs, workshops, and mentoring.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.studentPrimary.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Text(
-                      'MON — FRI',
-                      style: TextStyle(
-                        color: AppColors.studentPrimary,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final columns = constraints.maxWidth >= 1100
-                      ? 5
-                      : constraints.maxWidth >= 750
-                      ? 3
-                      : constraints.maxWidth >= 500
-                      ? 2
-                      : 1;
-                  final cardWidth =
-                      (constraints.maxWidth - (columns - 1) * 12) / columns;
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: days
-                        .map(
-                          (day) => SizedBox(
-                            width: cardWidth,
-                            child: _buildTimetableDayCard(day),
-                          ),
-                        )
-                        .toList(),
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
+    return _buildScheduleTab();
   }
 
   Widget _buildStudentPageHeader({
@@ -3478,30 +3443,18 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
             style: TextStyle(fontSize: 13, color: AppColors.textMuted),
           ),
           const SizedBox(height: 24),
-          _buildInfoRow('Father Name', user?.fatherName ?? 'Rakesh Sharma'),
-          _buildInfoRow('Father Phone', user?.fatherPhone ?? '+91 98765 43210'),
+          _buildInfoRow('Father Name', user?.fatherName?.isNotEmpty == true ? user!.fatherName! : 'Not provided'),
+          _buildInfoRow('Father Phone', user?.fatherPhone?.isNotEmpty == true ? user!.fatherPhone! : 'Not provided'),
           _buildInfoRow(
             'Father Email',
-            user?.fatherEmail ?? 'rakesh@example.com',
+            user?.fatherEmail?.isNotEmpty == true ? user!.fatherEmail! : 'Not provided',
           ),
-          _buildInfoRow('Mother Name', user?.motherName ?? 'Pooja Sharma'),
-          _buildInfoRow('Mother Phone', user?.motherPhone ?? '+91 98765 43211'),
-          const SizedBox(height: 24),
-          ElevatedButton.icon(
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'PTM meeting scheduled for next Friday 04:00 PM.',
-                  ),
-                ),
-              );
-            },
-            icon: const Icon(Icons.event, size: 16),
-            label: const Text('Schedule PTM Meeting'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.studentPrimary,
-            ),
+          _buildInfoRow('Mother Name', user?.motherName?.isNotEmpty == true ? user!.motherName! : 'Not provided'),
+          _buildInfoRow('Mother Phone', user?.motherPhone?.isNotEmpty == true ? user!.motherPhone! : 'Not provided'),
+          const SizedBox(height: 16),
+          const Text(
+            'Contact your campus administrator to update guardian details or request a Parent-Teacher Meeting.',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
         ],
       ),
@@ -3653,7 +3606,18 @@ class _StudentPortalScreenState extends State<StudentPortalScreen> {
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
-                                        'Subject: $subject • Duration: $duration Mins • Total Marks: $totalMarks • Passing: $passingMarks',
+                                        [
+                                          if (subject.isNotEmpty) 'Subject: $subject',
+                                          if ((exam['examDate']?.toString() ?? '').isNotEmpty)
+                                            'Date: ${exam['examDate'].toString().split('T').first}',
+                                          if ((exam['startTime']?.toString() ?? '').isNotEmpty &&
+                                              (exam['endTime']?.toString() ?? '').isNotEmpty)
+                                            'Time: ${exam['startTime']} - ${exam['endTime']}',
+                                          if ((exam['room']?.toString() ?? '').isNotEmpty)
+                                            'Room: ${exam['room']}',
+                                          'Duration: $duration Mins',
+                                          'Marks: $totalMarks (Pass: $passingMarks)',
+                                        ].join(' • '),
                                         style: const TextStyle(
                                           fontSize: 12,
                                           color: AppColors.textMuted,

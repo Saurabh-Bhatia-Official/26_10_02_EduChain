@@ -26,8 +26,14 @@ public class ExamController {
 
     @GetMapping
     public List<Map<String, Object>> getExams(HttpServletRequest request) {
-        UserEntity user = accessService.require(request, "admin", "teacher", "student");
+        UserEntity user = accessService.require(request, "admin", "teacher", "student", "institute");
         return examService.getExams(user);
+    }
+
+    @GetMapping("/my-results")
+    public List<Map<String, Object>> getMyExamResults(HttpServletRequest request) {
+        UserEntity student = accessService.require(request, "student");
+        return examService.getStudentExamResults(student);
     }
 
     @GetMapping("/{id}")
@@ -67,6 +73,12 @@ public class ExamController {
     public Map<String, Object> createExam(HttpServletRequest request, @RequestBody Map<String, Object> body) {
         UserEntity teacher = accessService.require(request, "teacher", "admin");
         return examService.createExam(teacher, body);
+    }
+
+    @PutMapping("/{id}")
+    public Map<String, Object> updateExam(HttpServletRequest request, @PathVariable UUID id, @RequestBody Map<String, Object> body) {
+        UserEntity teacher = accessService.require(request, "teacher", "admin");
+        return examService.updateExam(teacher, id, body);
     }
 
     @DeleteMapping("/{id}")

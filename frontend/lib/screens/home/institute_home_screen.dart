@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../constants/app_colors.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/api_service.dart';
 
 class InstituteHomeScreen extends StatefulWidget {
   const InstituteHomeScreen({super.key});
@@ -13,33 +14,85 @@ class InstituteHomeScreen extends StatefulWidget {
 }
 
 class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
+  final ApiService _apiService = ApiService();
   bool _copiedCode = false;
   final TextEditingController _announcementController = TextEditingController();
-  bool _announcementSent = false;
+  bool _announcementSending = false;
+  bool _loadingStats = true;
+  String? _statsError;
+  Map<String, dynamic>? _stats;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStats();
+  }
+
+  Future<void> _loadStats() async {
+    setState(() {
+      _loadingStats = true;
+      _statsError = null;
+    });
+    try {
+      final data = await _apiService.getInstituteDashboardStats();
+      if (!mounted) return;
+      setState(() {
+        _stats = data;
+        _loadingStats = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statsError = e.toString().replaceFirst('Exception: ', '');
+        _loadingStats = false;
+      });
+    }
+  }
 
   void _copyCode(String code) {
+    if (code.isEmpty || code == 'Not assigned') return;
     Clipboard.setData(ClipboardData(text: code));
     setState(() => _copiedCode = true);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Institute code copied to clipboard!'), duration: Duration(seconds: 2)),
+      const SnackBar(
+        content: Text('Institute code copied to clipboard!'),
+        duration: Duration(seconds: 2),
+      ),
     );
     Future.delayed(const Duration(seconds: 2), () {
       if (mounted) setState(() => _copiedCode = false);
     });
   }
 
-  void _sendAnnouncement() {
-    if (_announcementController.text.trim().isEmpty) return;
-    setState(() => _announcementSent = true);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Campus announcement broadcasted successfully!'), backgroundColor: AppColors.success),
-    );
-    Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) {
-        _announcementController.clear();
-        setState(() => _announcementSent = false);
-      }
-    });
+  Future<void> _sendAnnouncement() async {
+    final text = _announcementController.text.trim();
+    if (text.isEmpty || _announcementSending) return;
+    setState(() => _announcementSending = true);
+    try {
+      await _apiService.saveAnnouncement({
+        'title': 'Campus Notice',
+        'body': text,
+        'targetRole': 'ALL',
+      });
+      if (!mounted) return;
+      _announcementController.clear();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Campus announcement saved and published!'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _announcementSending = false);
+    }
   }
 
   @override
@@ -55,11 +108,40 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
     final user = auth.currentUser;
     final isDesktop = MediaQuery.of(context).size.width >= 900;
 
-    final instituteName = user?.instituteName ?? 'Apex Institute of Technology';
-    final instituteCode = user?.instituteCode ?? 'Not assigned';
-    final verificationId = user?.verificationId ?? 'Pending review';
-    final isVerified = user?.isVerified == true;
-    final accreditation = user?.accreditation ?? 'AICTE & UGC Recognized • Grade A+ NAAC Accredited';
+    final rawName = (_stats?['instituteName']?.toString().trim().isNotEmpty == true)
+        ? _stats!['instituteName'].toString().trim()
+        : (user?.instituteName?.trim() ?? '');
+    final instituteName = rawName.isNotEmpty ? rawName : 'Institute Profile Not Configured';
+
+    final rawCode = (_stats?['instituteCode']?.toString().trim().isNotEmpty == true)
+        ? _stats!['instituteCode'].toString().trim()
+        : (user?.instituteCode?.trim() ?? '');
+    final instituteCode = rawCode.isNotEmpty ? rawCode : 'Not assigned';
+
+    final rawVerificationId = (_stats?['verificationId']?.toString().trim().isNotEmpty == true)
+        ? _stats!['verificationId'].toString().trim()
+        : (user?.verificationId?.trim() ?? '');
+    final verificationId = rawVerificationId.isNotEmpty ? rawVerificationId : 'Not issued yet';
+
+    final isVerified = _stats != null
+        ? _stats!['isVerified'] == true
+        : user?.isVerified == true;
+    final verificationStatus = (_stats?['verificationStatus']?.toString().trim().isNotEmpty == true)
+        ? _stats!['verificationStatus'].toString().trim()
+        : (isVerified ? 'Verified' : 'Pending Verification');
+
+    final rawAccreditation = (_stats?['accreditation']?.toString().trim().isNotEmpty == true)
+        ? _stats!['accreditation'].toString().trim()
+        : (user?.accreditation?.trim() ?? '');
+    final accreditation = rawAccreditation.isNotEmpty ? rawAccreditation : 'Accreditation not provided';
+
+    final rawSession = _stats?['academicSession']?.toString().trim() ?? '';
+    final academicSession = rawSession.isNotEmpty ? rawSession : 'Academic session not configured';
+
+    final studentCount = (_stats?['studentCount'] as num?)?.toInt() ?? 0;
+    final facultyCount = (_stats?['facultyCount'] as num?)?.toInt() ?? 0;
+    final departmentCount = (_stats?['departmentCount'] as num?)?.toInt() ?? 0;
+    final activeCourses = (_stats?['activeCourses'] as num?)?.toInt() ?? 0;
 
     return Scaffold(
       backgroundColor: AppColors.bgPage,
@@ -92,15 +174,26 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
-                          color: isVerified ? AppColors.successBg : AppColors.warningBg,
+                        color: isVerified ? AppColors.successBg : AppColors.warningBg,
                         borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: (isVerified ? AppColors.success : AppColors.warning).withValues(alpha: 0.3)),
+                        border: Border.all(color: (isVerified ? AppColors.success : AppColors.warning).withValues(alpha: 0.3)),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.verified, size: 12, color: isVerified ? AppColors.success : AppColors.warning),
-                          SizedBox(width: 4),
-                          Text(isVerified ? 'Verified' : 'Pending review', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: isVerified ? AppColors.success : AppColors.warning)),
+                          Icon(
+                            isVerified ? Icons.verified : Icons.hourglass_top,
+                            size: 12,
+                            color: isVerified ? AppColors.success : AppColors.warning,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            verificationStatus,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: isVerified ? AppColors.success : AppColors.warning,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -115,6 +208,11 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            onPressed: _loadStats,
+            icon: const Icon(Icons.refresh, color: AppColors.primary),
+            tooltip: 'Refresh Campus Data',
+          ),
           ElevatedButton.icon(
             onPressed: () => nav.navigateTo('select-role'),
             icon: const Icon(Icons.layers, size: 16),
@@ -144,7 +242,28 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Welcome Banner
+                if (_statsError != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 16),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.errorBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.error_outline, color: AppColors.error),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Unable to load live institute metrics: $_statsError',
+                            style: const TextStyle(color: AppColors.error, fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Container(
                   padding: const EdgeInsets.all(28),
                   decoration: BoxDecoration(
@@ -173,7 +292,7 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Verification ID: $verificationId • Academic Session 2025–2026',
+                                  'Verification ID: $verificationId • $academicSession',
                                   style: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
                                 ),
                               ],
@@ -220,37 +339,43 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Code: $instituteCode',
+                              'Code: $instituteCode • Verification: $verificationId',
                               style: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              academicSession,
+                              style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                             ),
                           ],
                         ),
                 ),
                 const SizedBox(height: 24),
 
-                // Metrics Row
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildStatCard('Enrolled Students', '1,420+', Icons.school, AppColors.studentPrimary),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: _buildStatCard('Faculty Members', '86', Icons.people, AppColors.teacherPrimary),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: _buildStatCard('Departments', '8', Icons.layers, AppColors.primary),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: _buildStatCard('Active Courses', '24', Icons.menu_book, AppColors.accentOrange),
-                    ),
-                  ],
-                ),
+                if (_loadingStats)
+                  const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+                else
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildStatCard('Enrolled Students', '$studentCount', Icons.school, AppColors.studentPrimary),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: _buildStatCard('Faculty Members', '$facultyCount', Icons.people, AppColors.teacherPrimary),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: _buildStatCard('Departments', '$departmentCount', Icons.layers, AppColors.primary),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: _buildStatCard('Active Courses', '$activeCourses', Icons.menu_book, AppColors.accentOrange),
+                      ),
+                    ],
+                  ),
                 const SizedBox(height: 28),
 
-                // Broadcast Announcement + Gateway Launchpad
                 isDesktop
                     ? Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -327,7 +452,7 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Send an announcement to all students, instructors, and campus administrators.',
+            'Publish an announcement to students, instructors, and campus administrators.',
             style: TextStyle(fontSize: 13, color: AppColors.textMuted),
           ),
           const SizedBox(height: 16),
@@ -340,9 +465,9 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
           ),
           const SizedBox(height: 16),
           ElevatedButton.icon(
-            onPressed: _announcementSent ? null : _sendAnnouncement,
+            onPressed: _announcementSending ? null : _sendAnnouncement,
             icon: const Icon(Icons.send, size: 16),
-            label: Text(_announcementSent ? 'Announcement Broadcasted' : 'Broadcast Announcement'),
+            label: Text(_announcementSending ? 'Publishing...' : 'Broadcast Announcement'),
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
           ),
         ],
@@ -379,7 +504,7 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
           const SizedBox(height: 16),
           _buildPortalTile(
             title: 'Administrator Portal',
-            subtitle: '15 modules: student records, instructors, timetable, reports',
+            subtitle: 'Student records, faculty, academic planning, timetable, analytics',
             icon: Icons.admin_panel_settings,
             color: AppColors.adminPrimary,
             onTap: () => nav.navigateTo('admin-dashboard'),
@@ -387,7 +512,7 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
           const SizedBox(height: 10),
           _buildPortalTile(
             title: 'Faculty / Instructor Portal',
-            subtitle: '12 modules: classes, enrolled students, curriculum, lectures',
+            subtitle: 'Classes, enrolled students, curriculum, lectures, study materials',
             icon: Icons.cast_for_education,
             color: AppColors.teacherPrimary,
             onTap: () => nav.navigateTo('teacher-dashboard'),
@@ -395,7 +520,7 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
           const SizedBox(height: 10),
           _buildPortalTile(
             title: 'Student Learning Portal',
-            subtitle: '13 modules: grades, attendance, exam hall, study materials',
+            subtitle: 'Attendance, exams, results, assignments, study materials',
             icon: Icons.school,
             color: AppColors.studentPrimary,
             onTap: () => nav.navigateTo('student-dashboard'),
@@ -450,4 +575,3 @@ class _InstituteHomeScreenState extends State<InstituteHomeScreen> {
     );
   }
 }
-

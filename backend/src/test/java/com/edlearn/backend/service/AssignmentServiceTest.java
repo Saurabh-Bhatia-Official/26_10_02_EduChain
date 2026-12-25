@@ -124,6 +124,7 @@ class AssignmentServiceTest {
     private ClassroomEntity classroom(UUID id) {
         ClassroomEntity classroom = new ClassroomEntity();
         classroom.setId(id);
+        classroom.setInstituteCode("INST-TEST");
         return classroom;
     }
 

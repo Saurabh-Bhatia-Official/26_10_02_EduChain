@@ -33,20 +33,35 @@ public class ClassController {
     }
 
     @GetMapping
-    public List<Map<String, Object>> getClasses(HttpServletRequest request) {
-        UserEntity actor = accessService.require(request, "admin", "teacher", "instructor", "student");
-        if ("admin".equalsIgnoreCase(actor.getRole())) {
-            return classService.getAllClassesForAdmin();
+    public List<Map<String, Object>> getClasses(
+            HttpServletRequest request,
+            @RequestParam(required = false) UUID instructorId,
+            @RequestParam(required = false) String subject,
+            @RequestParam(required = false) UUID batchId,
+            @RequestParam(required = false) UUID courseId,
+            @RequestParam(required = false) String semester) {
+        UserEntity actor = accessService.require(request, "admin", "teacher", "instructor", "student", "institute");
+        List<Map<String, Object>> list;
+        if ("admin".equalsIgnoreCase(actor.getRole()) || "institute".equalsIgnoreCase(actor.getRole())) {
+            list = classService.getAllClassesForAdmin(actor.getInstituteCode());
         } else if ("teacher".equalsIgnoreCase(actor.getRole()) || "instructor".equalsIgnoreCase(actor.getRole())) {
-            return classService.getInstructorClasses(actor.getId());
+            list = classService.getInstructorClasses(actor.getId());
         } else {
-            return classService.getStudentClasses(actor);
+            list = classService.getStudentClasses(actor);
         }
+
+        return list.stream()
+                .filter(c -> instructorId == null || instructorId.toString().equals(c.get("instructorId")))
+                .filter(c -> subject == null || subject.isBlank() || String.valueOf(c.getOrDefault("subject", "")).toLowerCase().contains(subject.trim().toLowerCase()))
+                .filter(c -> batchId == null || batchId.toString().equals(c.get("batchId")))
+                .filter(c -> courseId == null || courseId.toString().equals(c.get("courseId")))
+                .filter(c -> semester == null || semester.isBlank() || semester.trim().equalsIgnoreCase(String.valueOf(c.getOrDefault("semester", ""))))
+                .collect(Collectors.toList());
     }
 
     @GetMapping("/upcoming")
     public List<Map<String, Object>> getUpcomingClasses(HttpServletRequest request) {
-        List<Map<String, Object>> list = getClasses(request);
+        List<Map<String, Object>> list = getClasses(request, null, null, null, null, null);
         return list.stream()
                 .filter(c -> "Upcoming".equalsIgnoreCase((String) c.get("status")) || "Live".equalsIgnoreCase((String) c.get("status")))
                 .collect(Collectors.toList());
@@ -54,7 +69,7 @@ public class ClassController {
 
     @GetMapping("/history")
     public List<Map<String, Object>> getCompletedClasses(HttpServletRequest request) {
-        List<Map<String, Object>> list = getClasses(request);
+        List<Map<String, Object>> list = getClasses(request, null, null, null, null, null);
         return list.stream()
                 .filter(c -> "Completed".equalsIgnoreCase((String) c.get("status")))
                 .collect(Collectors.toList());

@@ -262,7 +262,24 @@ public class AssignmentService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getInstructorAssignments(UserEntity instructor) {
-        List<AssignmentEntity> list = assignmentRepository.findByInstructorIdOrderByCreatedAtDesc(instructor.getId());
+        List<AssignmentEntity> list;
+        if ("admin".equalsIgnoreCase(instructor.getRole()) && instructor.getInstituteCode() != null && !instructor.getInstituteCode().isBlank()) {
+            String inst = instructor.getInstituteCode();
+            list = assignmentRepository.findAll().stream()
+                    .filter(a -> {
+                        if (a.getClassroom() != null && a.getClassroom().getInstituteCode() != null) {
+                            return inst.equalsIgnoreCase(a.getClassroom().getInstituteCode());
+                        }
+                        if (a.getCourse() != null && a.getCourse().getInstituteCode() != null) {
+                            return inst.equalsIgnoreCase(a.getCourse().getInstituteCode());
+                        }
+                        return a.getInstructor() != null && inst.equalsIgnoreCase(a.getInstructor().getInstituteCode());
+                    })
+                    .sorted(Comparator.comparing(AssignmentEntity::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .toList();
+        } else {
+            list = assignmentRepository.findByInstructorIdOrderByCreatedAtDesc(instructor.getId());
+        }
         return list.stream().map(a -> formatAssignment(a, instructor)).collect(Collectors.toList());
     }
 
@@ -318,11 +335,16 @@ public class AssignmentService {
         AssignmentEntity assignment = assignmentRepository.findById(assignmentId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Assignment not found."));
 
+        boolean isTeacherOrAdmin = canManageAssignment(user, assignment);
+        if (!isTeacherOrAdmin) {
+            if (!"student".equalsIgnoreCase(user.getRole()) || !isStudentEligibleForAssignment(user, assignment)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to view this assignment.");
+            }
+        }
+
         Map<String, Object> result = formatAssignment(assignment, user);
         List<AssignmentAttachmentEntity> attachments = attachmentRepository.findByAssignmentIdOrderByUploadedAtAsc(assignmentId);
         result.put("attachments", attachments.stream().map(this::formatAttachment).collect(Collectors.toList()));
-
-        boolean isTeacherOrAdmin = "admin".equalsIgnoreCase(user.getRole()) || canManageAssignment(user, assignment);
 
         if (isTeacherOrAdmin) {
             List<AssignmentSubmissionEntity> submissions = submissionRepository.findByAssignmentIdOrderBySubmittedAtAsc(assignmentId);
@@ -366,6 +388,9 @@ public class AssignmentService {
 
         if (!"PUBLISHED".equalsIgnoreCase(assignment.getStatus())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Assignment not found.");
+        }
+        if (!isStudentEligibleForAssignment(student, assignment)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not eligible to submit this assignment.");
         }
         if (body == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Submission data is required.");
 
@@ -539,6 +564,20 @@ public class AssignmentService {
     public void deleteAttachment(UserEntity user, UUID attachmentId) {
         AssignmentAttachmentEntity att = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found."));
+        boolean allowed = false;
+        if (att.getAssignment() != null && canManageAssignment(user, att.getAssignment())) {
+            allowed = true;
+        }
+        if (att.getSubmission() != null) {
+            if (att.getSubmission().getStudent() != null && att.getSubmission().getStudent().getId().equals(user.getId())) {
+                allowed = true;
+            } else if (canManageAssignment(user, att.getSubmission().getAssignment())) {
+                allowed = true;
+            }
+        }
+        if (!allowed) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to delete this attachment.");
+        }
         attachmentRepository.delete(att);
     }
 
@@ -547,31 +586,48 @@ public class AssignmentService {
         List<ClassroomMemberEntity> memberships = memberRepository.findByUserIdAndStatus(student.getId(), "ACTIVE").stream()
                 .filter(m -> "STUDENT".equalsIgnoreCase(m.getRole())).collect(Collectors.toList());
         List<UUID> classroomIds = memberships.stream().map(m -> m.getClassroom().getId()).collect(Collectors.toList());
+        List<EnrollmentEntity> enrollments = enrollmentRepository.findByStudentId(student.getId());
+        List<UUID> batchIds = enrollments.stream().map(EnrollmentEntity::getBatch).filter(Objects::nonNull).map(BatchEntity::getId).toList();
+        List<UUID> courseIds = enrollments.stream().map(EnrollmentEntity::getCourse).filter(Objects::nonNull).map(CourseEntity::getId).toList();
 
         List<Map<String, Object>> assigned = new ArrayList<>();
         List<Map<String, Object>> missing = new ArrayList<>();
         List<Map<String, Object>> done = new ArrayList<>();
 
+        Set<UUID> seen = new HashSet<>();
+        List<AssignmentEntity> allAssignments = new ArrayList<>();
         if (!classroomIds.isEmpty()) {
-            LocalDateTime now = LocalDateTime.now();
-            List<AssignmentEntity> allAssignments = assignmentRepository.findByClassroomIdInOrderByDueDateAsc(classroomIds);
+            for (AssignmentEntity a : assignmentRepository.findByClassroomIdInOrderByDueDateAsc(classroomIds)) {
+                if (seen.add(a.getId())) allAssignments.add(a);
+            }
+        }
+        if (!batchIds.isEmpty()) {
+            for (AssignmentEntity a : assignmentRepository.findPublishedByBatchIdIn(batchIds)) {
+                if (seen.add(a.getId())) allAssignments.add(a);
+            }
+        }
+        if (!courseIds.isEmpty()) {
+            for (AssignmentEntity a : assignmentRepository.findPublishedByCourseIdIn(courseIds)) {
+                if (seen.add(a.getId())) allAssignments.add(a);
+            }
+        }
 
-            for (AssignmentEntity a : allAssignments) {
-                if (!"PUBLISHED".equalsIgnoreCase(a.getStatus())) continue;
-                Map<String, Object> aMap = formatAssignment(a, student);
-                if (a.getClassroom() != null) {
-                    aMap.put("classroomName", a.getClassroom().getName());
-                    aMap.put("classroomThemeColor", a.getClassroom().getThemeColor());
-                }
+        LocalDateTime now = LocalDateTime.now();
+        for (AssignmentEntity a : allAssignments) {
+            if (!"PUBLISHED".equalsIgnoreCase(a.getStatus())) continue;
+            Map<String, Object> aMap = formatAssignment(a, student);
+            if (a.getClassroom() != null) {
+                aMap.put("classroomName", a.getClassroom().getName());
+                aMap.put("classroomThemeColor", a.getClassroom().getThemeColor());
+            }
 
-                String subStatus = (String) aMap.get("submissionStatus");
-                if ("TURNED_IN".equals(subStatus) || "GRADED".equals(subStatus) || "RETURNED".equals(subStatus) || "LATE".equals(subStatus) || "Evaluated".equals(subStatus) || "Submitted".equals(subStatus)) {
-                    done.add(aMap);
-                } else if (a.getDueDate() != null && now.isAfter(a.getDueDate())) {
-                    missing.add(aMap);
-                } else {
-                    assigned.add(aMap);
-                }
+            String subStatus = (String) aMap.get("submissionStatus");
+            if ("TURNED_IN".equals(subStatus) || "GRADED".equals(subStatus) || "RETURNED".equals(subStatus) || "LATE".equals(subStatus) || "Evaluated".equals(subStatus) || "Submitted".equals(subStatus)) {
+                done.add(aMap);
+            } else if (a.getDueDate() != null && now.isAfter(a.getDueDate())) {
+                missing.add(aMap);
+            } else {
+                assigned.add(aMap);
             }
         }
 
@@ -639,7 +695,41 @@ public class AssignmentService {
         );
     }
 
+    private String resolveAssignmentInstitute(AssignmentEntity a) {
+        if (a.getClassroom() != null && a.getClassroom().getInstituteCode() != null && !a.getClassroom().getInstituteCode().isBlank()) {
+            return a.getClassroom().getInstituteCode();
+        }
+        if (a.getCourse() != null && a.getCourse().getInstituteCode() != null && !a.getCourse().getInstituteCode().isBlank()) {
+            return a.getCourse().getInstituteCode();
+        }
+        if (a.getBatch() != null && a.getBatch().getInstituteCode() != null && !a.getBatch().getInstituteCode().isBlank()) {
+            return a.getBatch().getInstituteCode();
+        }
+        if (a.getInstructor() != null && a.getInstructor().getInstituteCode() != null && !a.getInstructor().getInstituteCode().isBlank()) {
+            return a.getInstructor().getInstituteCode();
+        }
+        if (a.getCreatedBy() != null && a.getCreatedBy().getInstituteCode() != null && !a.getCreatedBy().getInstituteCode().isBlank()) {
+            return a.getCreatedBy().getInstituteCode();
+        }
+        return null;
+    }
+
+    private boolean isSameInstitute(UserEntity user, AssignmentEntity a) {
+        String inst = resolveAssignmentInstitute(a);
+        return user.getInstituteCode() != null && inst != null && user.getInstituteCode().equalsIgnoreCase(inst);
+    }
+
+    private boolean isStudentEligibleForAssignment(UserEntity student, AssignmentEntity a) {
+        if (!"PUBLISHED".equalsIgnoreCase(a.getStatus())) return false;
+        if (!isSameInstitute(student, a)) return false;
+        if (a.getClassroom() != null && isActiveStudent(student, a.getClassroom())) return true;
+        if (a.getBatch() != null && enrollmentRepository.existsByStudentIdAndBatchId(student.getId(), a.getBatch().getId())) return true;
+        if (a.getCourse() != null && enrollmentRepository.existsByStudentIdAndCourseId(student.getId(), a.getCourse().getId())) return true;
+        return false;
+    }
+
     private boolean canManageAssignment(UserEntity user, AssignmentEntity assignment) {
+        if (!isSameInstitute(user, assignment)) return false;
         if ("admin".equalsIgnoreCase(user.getRole())) return true;
         if (assignment.getInstructor() != null && assignment.getInstructor().getId().equals(user.getId())) return true;
         if (assignment.getCreatedBy() != null && assignment.getCreatedBy().getId().equals(user.getId())) return true;
@@ -650,6 +740,10 @@ public class AssignmentService {
     }
 
     private boolean canManage(UserEntity user, ClassroomEntity classroom) {
+        if (user.getInstituteCode() == null || classroom.getInstituteCode() == null
+                || !user.getInstituteCode().equalsIgnoreCase(classroom.getInstituteCode())) {
+            return false;
+        }
         if ("admin".equalsIgnoreCase(user.getRole())) return true;
         if (classroom.getCreator().getId().equals(user.getId())) return true;
         return memberRepository.findByClassroomIdAndUserId(classroom.getId(), user.getId())
@@ -664,6 +758,10 @@ public class AssignmentService {
     }
 
     private void checkClassAccess(UserEntity user, ClassroomEntity classroom) {
+        if (user.getInstituteCode() == null || classroom.getInstituteCode() == null
+                || !user.getInstituteCode().equalsIgnoreCase(classroom.getInstituteCode())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Classroom not found.");
+        }
         if ("admin".equalsIgnoreCase(user.getRole())) return;
         if ("student".equalsIgnoreCase(user.getRole())) { checkStudentAccess(user, classroom); return; }
         if ("teacher".equalsIgnoreCase(user.getRole()) || "instructor".equalsIgnoreCase(user.getRole())) { checkTeacherOrAdmin(user, classroom); return; }

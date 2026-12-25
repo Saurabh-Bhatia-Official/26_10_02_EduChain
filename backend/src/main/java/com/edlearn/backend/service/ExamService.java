@@ -1,8 +1,10 @@
 package com.edlearn.backend.service;
 
+import com.edlearn.backend.model.EnrollmentEntity;
 import com.edlearn.backend.model.ExamAttemptEntity;
 import com.edlearn.backend.model.ExamEntity;
 import com.edlearn.backend.model.UserEntity;
+import com.edlearn.backend.repository.EnrollmentRepository;
 import com.edlearn.backend.repository.ExamAttemptRepository;
 import com.edlearn.backend.repository.ExamRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -14,7 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.*;
 
 @Service
@@ -22,11 +26,20 @@ public class ExamService {
 
     private final ExamRepository examRepository;
     private final ExamAttemptRepository attemptRepository;
+    private final EnrollmentRepository enrollmentRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public ExamService(ExamRepository examRepository, ExamAttemptRepository attemptRepository) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public ExamService(ExamRepository examRepository,
+                       ExamAttemptRepository attemptRepository,
+                       EnrollmentRepository enrollmentRepository) {
         this.examRepository = examRepository;
         this.attemptRepository = attemptRepository;
+        this.enrollmentRepository = enrollmentRepository;
+    }
+
+    public ExamService(ExamRepository examRepository, ExamAttemptRepository attemptRepository) {
+        this(examRepository, attemptRepository, null);
     }
 
     @Transactional(readOnly = true)
@@ -257,9 +270,17 @@ public class ExamService {
         response.put("resultsReleased", exam.getResultsReleased());
 
         if (exam.getResultsReleased()) {
+            ScoreBreakdown breakdown = evaluateBreakdown(exam.getQuestionsJson(), attempt.getAnswersJson(), exam.getTotalMarks());
+            int passingMarks = exam.getPassingMarks() != null ? exam.getPassingMarks() : (int) Math.ceil(exam.getTotalMarks() * 0.4);
             response.put("obtainedMarks", score);
+            response.put("score", score);
             response.put("totalMarks", exam.getTotalMarks());
-            response.put("percentage", Math.round(((double) score / exam.getTotalMarks()) * 100.0));
+            response.put("passingMarks", passingMarks);
+            response.put("passed", score >= passingMarks);
+            response.put("percentage", exam.getTotalMarks() > 0 ? Math.round(((double) score / exam.getTotalMarks()) * 100.0) : 0);
+            response.put("totalQuestions", breakdown.totalQuestions);
+            response.put("correctAnswers", breakdown.correctAnswers);
+            response.put("incorrectAnswers", breakdown.incorrectAnswers);
         } else {
             response.put("notice", "Results are pending administrator release.");
         }
@@ -288,10 +309,19 @@ public class ExamService {
 
         if ("SUBMITTED".equalsIgnoreCase(attempt.getStatus())) {
             if (exam.getResultsReleased()) {
-                map.put("obtainedMarks", attempt.getObtainedMarks());
-                map.put("percentage", attempt.getTotalMarks() > 0 
-                        ? Math.round(((double) attempt.getObtainedMarks() / attempt.getTotalMarks()) * 100.0) 
+                ScoreBreakdown breakdown = evaluateBreakdown(exam.getQuestionsJson(), attempt.getAnswersJson(), attempt.getTotalMarks());
+                int obtained = attempt.getObtainedMarks() != null ? attempt.getObtainedMarks() : 0;
+                int passingMarks = exam.getPassingMarks() != null ? exam.getPassingMarks() : (int) Math.ceil(attempt.getTotalMarks() * 0.4);
+                map.put("obtainedMarks", obtained);
+                map.put("score", obtained);
+                map.put("passingMarks", passingMarks);
+                map.put("passed", obtained >= passingMarks);
+                map.put("percentage", attempt.getTotalMarks() > 0
+                        ? Math.round(((double) obtained / attempt.getTotalMarks()) * 100.0)
                         : 0);
+                map.put("totalQuestions", breakdown.totalQuestions);
+                map.put("correctAnswers", breakdown.correctAnswers);
+                map.put("incorrectAnswers", breakdown.incorrectAnswers);
                 map.put("questions", parseQuestions(exam.getQuestionsJson()));
                 map.put("studentAnswers", parseAnswers(attempt.getAnswersJson()));
             } else {
@@ -302,6 +332,44 @@ public class ExamService {
         return map;
     }
 
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getStudentExamResults(UserEntity student) {
+        String instCode = student.getInstituteCode();
+        if (instCode == null || instCode.isBlank()) return List.of();
+        List<ExamEntity> exams = examRepository.findByInstituteCodeIgnoreCaseOrderByCreatedAtDesc(instCode);
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (ExamEntity exam : exams) {
+            if (!Boolean.TRUE.equals(exam.getResultsReleased())) continue;
+            Optional<ExamAttemptEntity> attemptOpt = attemptRepository.findByExamAndStudent(exam, student);
+            if (attemptOpt.isEmpty() || !"SUBMITTED".equalsIgnoreCase(attemptOpt.get().getStatus())) continue;
+            ExamAttemptEntity att = attemptOpt.get();
+            int obtained = att.getObtainedMarks() != null ? att.getObtainedMarks() : 0;
+            int total = att.getTotalMarks();
+            int passing = exam.getPassingMarks() != null ? exam.getPassingMarks() : (int) Math.ceil(total * 0.4);
+            double pct = total > 0 ? Math.round(((double) obtained / total) * 1000.0) / 10.0 : 0.0;
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("examId", exam.getId().toString());
+            row.put("attemptId", att.getId().toString());
+            row.put("title", exam.getTitle());
+            row.put("courseCode", exam.getCourseCode());
+            row.put("courseName", exam.getCourseName());
+            row.put("className", exam.getClassName());
+            row.put("examDate", exam.getExamDate());
+            row.put("startTime", exam.getStartTime());
+            row.put("endTime", exam.getEndTime());
+            row.put("obtainedMarks", obtained);
+            row.put("score", obtained);
+            row.put("totalMarks", total);
+            row.put("passingMarks", passing);
+            row.put("passed", obtained >= passing);
+            row.put("percentage", pct);
+            row.put("submittedAt", att.getSubmittedAt());
+            results.add(row);
+        }
+        return results;
+    }
+
     @Transactional
     public Map<String, Object> createExam(UserEntity creator, Map<String, Object> body) {
         if (body == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Exam details are required.");
@@ -309,38 +377,101 @@ public class ExamService {
         String title = Objects.toString(body.get("title"), "").trim();
         if (title.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Exam title is required.");
         exam.setTitle(title);
-        exam.setCourseCode((String) body.get("courseCode"));
-        exam.setCourseName((String) body.get("courseName"));
-        exam.setClassName((String) body.getOrDefault("className", "Default Class"));
-        exam.setSectionName((String) body.get("sectionName"));
+        exam.setCourseCode(trimOrNull(body.get("courseCode")));
+        exam.setCourseName(trimOrNull(body.get("courseName")));
+        exam.setClassName(Objects.toString(body.get("className"), "").trim().isEmpty() ? "All Classes" : body.get("className").toString().trim());
+        exam.setSectionName(trimOrNull(body.get("sectionName")));
+        exam.setRoom(trimOrNull(body.get("room")));
+        exam.setInvigilatorName(trimOrNull(body.get("invigilatorName")));
         if (creator.getInstituteCode() == null || creator.getInstituteCode().isBlank()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your account is not linked to an institute.");
         }
         exam.setInstituteCode(creator.getInstituteCode());
-        exam.setDurationMinutes(body.get("durationMinutes") != null ? ((Number) body.get("durationMinutes")).intValue() : 60);
-        exam.setTotalMarks(body.get("totalMarks") != null ? ((Number) body.get("totalMarks")).intValue() : 100);
-        if (exam.getDurationMinutes() <= 0 || exam.getTotalMarks() <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Exam duration and total marks must be positive.");
-        if (body.get("examDate") != null) {
-            try {
-                exam.setExamDate(LocalDateTime.parse(body.get("examDate").toString()));
-            } catch (Exception ex) {
-                exam.setExamDate(LocalDateTime.now());
-            }
+
+        String examType = Objects.toString(body.getOrDefault("examType", "ONLINE"), "ONLINE").trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("ONLINE", "OFFLINE").contains(examType)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Exam type must be ONLINE or OFFLINE.");
         }
+        exam.setExamType(examType);
+
+        String startTime = trimOrNull(body.get("startTime"));
+        String endTime = trimOrNull(body.get("endTime"));
+        Integer computedDuration = null;
+        if (startTime != null && endTime != null) {
+            LocalTime st = parseLocalTime(startTime, "startTime");
+            LocalTime et = parseLocalTime(endTime, "endTime");
+            if (!et.isAfter(st)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Exam end time must be after start time.");
+            }
+            computedDuration = (int) Duration.between(st, et).toMinutes();
+            exam.setStartTime(st.toString());
+            exam.setEndTime(et.toString());
+        } else if (startTime != null || endTime != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide both startTime and endTime.");
+        }
+
+        if (body.get("durationMinutes") != null) {
+            exam.setDurationMinutes(((Number) body.get("durationMinutes")).intValue());
+        } else if (computedDuration != null && computedDuration > 0) {
+            exam.setDurationMinutes(computedDuration);
+        } else {
+            exam.setDurationMinutes(60);
+        }
+        exam.setTotalMarks(body.get("totalMarks") != null ? ((Number) body.get("totalMarks")).intValue() : 100);
+        if (exam.getDurationMinutes() <= 0 || exam.getTotalMarks() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Exam duration and total marks must be positive.");
+        }
+        if (body.get("passingMarks") instanceof Number pm) {
+            int p = pm.intValue();
+            if (p < 0 || p > exam.getTotalMarks()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Passing marks must be between 0 and total marks.");
+            }
+            exam.setPassingMarks(p);
+        }
+
+        if (body.get("examDate") != null && !body.get("examDate").toString().isBlank()) {
+            String rawDate = body.get("examDate").toString().trim();
+            try {
+                if (rawDate.contains("T")) {
+                    exam.setExamDate(LocalDateTime.parse(rawDate));
+                } else {
+                    LocalDate d = LocalDate.parse(rawDate);
+                    LocalTime t = exam.getStartTime() != null ? LocalTime.parse(exam.getStartTime()) : LocalTime.of(9, 0);
+                    exam.setExamDate(LocalDateTime.of(d, t));
+                }
+            } catch (Exception ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "examDate must be a valid ISO date (YYYY-MM-DD or YYYY-MM-DDTHH:mm).");
+            }
+        } else {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Exam date is required.");
+        }
+
+        if (exam.getStartTime() == null || exam.getEndTime() == null) {
+            LocalTime st = exam.getExamDate().toLocalTime();
+            LocalTime et = st.plusMinutes(exam.getDurationMinutes());
+            exam.setStartTime(st.toString());
+            exam.setEndTime(et.toString());
+        }
+
+        checkExamOverlap(creator.getInstituteCode(), exam, null);
+
         Object questionsValue = body.get("questions");
         if (questionsValue == null && body.get("questionsJson") != null) questionsValue = parseQuestions(body.get("questionsJson").toString());
         List<Map<String, Object>> questions = toQuestionMaps(questionsValue);
-        if (questions.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one exam question is required.");
-        int questionMarks = 0;
-        for (Map<String, Object> question : questions) {
-            if (Objects.toString(question.get("question"), Objects.toString(question.get("questionText"), Objects.toString(question.get("q"), ""))).isBlank())
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Every exam question must include question text.");
-            int marks = question.get("marks") instanceof Number n ? n.intValue() : 0;
-            if (marks <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Every exam question must have positive marks.");
-            questionMarks += marks;
+        if ("ONLINE".equals(examType)) {
+            if (questions.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one exam question is required.");
+            int questionMarks = 0;
+            for (Map<String, Object> question : questions) {
+                if (Objects.toString(question.get("question"), Objects.toString(question.get("questionText"), Objects.toString(question.get("q"), ""))).isBlank())
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Every exam question must include question text.");
+                int marks = question.get("marks") instanceof Number n ? n.intValue() : 0;
+                if (marks <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Every exam question must have positive marks.");
+                questionMarks += marks;
+            }
+            if (questionMarks != exam.getTotalMarks()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Question marks must add up to the exam total marks.");
         }
-        if (questionMarks != exam.getTotalMarks()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Question marks must add up to the exam total marks.");
         exam.setQuestionsJson(writeJson(questions, "Invalid exam questions."));
+
         String status = Objects.toString(body.getOrDefault("status", "Published"), "Published");
         if (!Set.of("Published", "Draft").contains(status)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Exam status must be Draft or Published.");
         exam.setStatus(status);
@@ -351,6 +482,67 @@ public class ExamService {
 
         ExamEntity saved = examRepository.save(exam);
         return toExamSummary(saved, creator);
+    }
+
+    @Transactional
+    public Map<String, Object> updateExam(UserEntity actor, UUID examId, Map<String, Object> body) {
+        ExamEntity exam = examRepository.findById(examId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Examination not found."));
+        checkExamAccess(actor, exam, true);
+
+        if (body.containsKey("title")) {
+            String t = Objects.toString(body.get("title"), "").trim();
+            if (t.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Exam title is required.");
+            exam.setTitle(t);
+        }
+        if (body.containsKey("courseCode")) exam.setCourseCode(trimOrNull(body.get("courseCode")));
+        if (body.containsKey("courseName")) exam.setCourseName(trimOrNull(body.get("courseName")));
+        if (body.containsKey("className") && body.get("className") != null && !body.get("className").toString().isBlank()) {
+            exam.setClassName(body.get("className").toString().trim());
+        }
+        if (body.containsKey("sectionName")) exam.setSectionName(trimOrNull(body.get("sectionName")));
+        if (body.containsKey("room")) exam.setRoom(trimOrNull(body.get("room")));
+        if (body.containsKey("invigilatorName")) exam.setInvigilatorName(trimOrNull(body.get("invigilatorName")));
+        if (body.containsKey("passingMarks") && body.get("passingMarks") instanceof Number pm) {
+            exam.setPassingMarks(pm.intValue());
+        }
+        if (body.containsKey("startTime") && body.containsKey("endTime")) {
+            LocalTime st = parseLocalTime(Objects.toString(body.get("startTime"), ""), "startTime");
+            LocalTime et = parseLocalTime(Objects.toString(body.get("endTime"), ""), "endTime");
+            if (!et.isAfter(st)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Exam end time must be after start time.");
+            }
+            exam.setStartTime(st.toString());
+            exam.setEndTime(et.toString());
+            exam.setDurationMinutes((int) Duration.between(st, et).toMinutes());
+        }
+        if (body.containsKey("examDate") && body.get("examDate") != null && !body.get("examDate").toString().isBlank()) {
+            String rawDate = body.get("examDate").toString().trim();
+            try {
+                if (rawDate.contains("T")) {
+                    exam.setExamDate(LocalDateTime.parse(rawDate));
+                } else {
+                    LocalDate d = LocalDate.parse(rawDate);
+                    LocalTime t = exam.getStartTime() != null ? LocalTime.parse(exam.getStartTime()) : LocalTime.of(9, 0);
+                    exam.setExamDate(LocalDateTime.of(d, t));
+                }
+            } catch (Exception ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid examDate format.");
+            }
+        }
+        if (body.containsKey("durationMinutes") && body.get("durationMinutes") instanceof Number d && d.intValue() > 0) {
+            exam.setDurationMinutes(d.intValue());
+        }
+        if (body.containsKey("status")) {
+            String s = Objects.toString(body.get("status"), "").trim();
+            if (!Set.of("Published", "Draft", "Closed").contains(s)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid exam status.");
+            }
+            exam.setStatus(s);
+        }
+        checkExamOverlap(exam.getInstituteCode(), exam, exam.getId());
+        exam.setUpdatedAt(LocalDateTime.now());
+        return toExamSummary(examRepository.save(exam), actor);
     }
 
     @Transactional
@@ -485,25 +677,129 @@ public class ExamService {
         }
     }
 
+    private static class ScoreBreakdown {
+        int totalQuestions;
+        int correctAnswers;
+        int incorrectAnswers;
+    }
+
+    private ScoreBreakdown evaluateBreakdown(String questionsJson, String answersJson, int totalMarks) {
+        ScoreBreakdown b = new ScoreBreakdown();
+        List<Map<String, Object>> questions = parseQuestions(questionsJson);
+        Map<String, String> answers = parseAnswers(answersJson);
+        b.totalQuestions = questions.size();
+        for (Map<String, Object> q : questions) {
+            String qId = String.valueOf(q.get("id"));
+            String correct = q.get("correctAnswer") != null ? q.get("correctAnswer").toString().trim()
+                    : (q.get("answer") != null ? q.get("answer").toString().trim() : "");
+            String given = answers.get(qId);
+            boolean matches = "MCQ_MULTI".equalsIgnoreCase(Objects.toString(q.get("questionType"), ""))
+                    ? normalizeMultiAnswer(given).equals(normalizeMultiAnswer(correct))
+                    : normalizeAnswer(given).equals(normalizeAnswer(correct));
+            if (given != null && !given.isBlank() && matches) {
+                b.correctAnswers++;
+            } else {
+                b.incorrectAnswers++;
+            }
+        }
+        return b;
+    }
+
+    private LocalTime parseLocalTime(String raw, String fieldName) {
+        try {
+            return LocalTime.parse(raw.trim());
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, fieldName + " must be in HH:mm format (e.g. 10:30).");
+        }
+    }
+
+    private void checkExamOverlap(String instituteCode, ExamEntity candidate, UUID excludeId) {
+        if (candidate.getExamDate() == null || candidate.getStartTime() == null || candidate.getEndTime() == null) return;
+        LocalDate date = candidate.getExamDate().toLocalDate();
+        LocalTime start;
+        LocalTime end;
+        try {
+            start = LocalTime.parse(candidate.getStartTime());
+            end = LocalTime.parse(candidate.getEndTime());
+        } catch (Exception ex) {
+            return;
+        }
+        List<ExamEntity> existingList = examRepository.findByInstituteCodeIgnoreCaseOrderByCreatedAtDesc(instituteCode);
+        for (ExamEntity existing : existingList) {
+            if (excludeId != null && excludeId.equals(existing.getId())) continue;
+            if (existing.getExamDate() == null || !date.equals(existing.getExamDate().toLocalDate())) continue;
+            if (candidate.getClassName() != null && existing.getClassName() != null
+                    && !candidate.getClassName().equalsIgnoreCase(existing.getClassName())) continue;
+            if (candidate.getSectionName() != null && existing.getSectionName() != null
+                    && !candidate.getSectionName().equalsIgnoreCase(existing.getSectionName())) continue;
+            if (existing.getStartTime() == null || existing.getEndTime() == null) continue;
+            try {
+                LocalTime exStart = LocalTime.parse(existing.getStartTime());
+                LocalTime exEnd = LocalTime.parse(existing.getEndTime());
+                if (start.isBefore(exEnd) && end.isAfter(exStart)) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Exam schedule overlaps with '" + existing.getTitle() + "' (" + existing.getStartTime() + " - " + existing.getEndTime() + ")."
+                    );
+                }
+            } catch (ResponseStatusException rse) {
+                throw rse;
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private String trimOrNull(Object value) {
+        if (value == null) return null;
+        String s = value.toString().trim();
+        return s.isEmpty() ? null : s;
+    }
+
     private boolean isAssignedToStudent(UserEntity student, ExamEntity exam) {
         String assignedClass = exam.getClassName();
         String studentClass = student.getClassName();
-        if (assignedClass == null || assignedClass.isBlank() || studentClass == null || studentClass.isBlank()
-                || !assignedClass.trim().equalsIgnoreCase(studentClass.trim())) return false;
-        return true;
+        if (assignedClass != null && !assignedClass.isBlank() && studentClass != null && !studentClass.isBlank()
+                && assignedClass.trim().equalsIgnoreCase(studentClass.trim())) {
+            if (exam.getSectionName() == null || exam.getSectionName().isBlank()) return true;
+            return true;
+        }
+        if ("All Classes".equalsIgnoreCase(assignedClass)) return true;
+        if (enrollmentRepository != null) {
+            List<EnrollmentEntity> enrollments = enrollmentRepository.findByStudentId(student.getId());
+            String code = exam.getCourseCode() == null ? "" : exam.getCourseCode().trim();
+            String name = exam.getCourseName() == null ? "" : exam.getCourseName().trim();
+            for (EnrollmentEntity e : enrollments) {
+                if (e.getCourse() != null) {
+                    if (!code.isEmpty() && e.getCourse().getCourseCode() != null && code.equalsIgnoreCase(e.getCourse().getCourseCode().trim())) {
+                        return true;
+                    }
+                    if (!name.isEmpty() && e.getCourse().getCourseName() != null && name.equalsIgnoreCase(e.getCourse().getCourseName().trim())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private Map<String, Object> toExamSummary(ExamEntity e, UserEntity actor) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("id", e.getId());
         map.put("title", e.getTitle());
-        map.put("courseCode", e.getCourseCode() != null ? e.getCourseCode() : "CS-301");
-        map.put("courseName", e.getCourseName() != null ? e.getCourseName() : "Database Management Systems");
+        map.put("courseCode", e.getCourseCode() != null ? e.getCourseCode() : "");
+        map.put("code", e.getCourseCode() != null ? e.getCourseCode() : "");
+        map.put("courseName", e.getCourseName() != null ? e.getCourseName() : "");
+        map.put("subject", e.getCourseName() != null ? e.getCourseName() : "");
         map.put("className", e.getClassName());
         map.put("sectionName", e.getSectionName());
+        map.put("room", e.getRoom());
+        map.put("invigilatorName", e.getInvigilatorName());
+        map.put("examType", e.getExamType() != null ? e.getExamType() : "ONLINE");
         map.put("durationMinutes", e.getDurationMinutes());
         map.put("totalMarks", e.getTotalMarks());
+        map.put("passingMarks", e.getPassingMarks() != null ? e.getPassingMarks() : (int) Math.ceil(e.getTotalMarks() * 0.4));
         map.put("examDate", e.getExamDate());
+        map.put("startTime", e.getStartTime());
+        map.put("endTime", e.getEndTime());
         map.put("status", e.getStatus());
         map.put("resultsReleased", e.getResultsReleased());
 
@@ -516,6 +812,7 @@ public class ExamService {
                 map.put("isSubmitted", "SUBMITTED".equalsIgnoreCase(att.getStatus()));
                 if ("SUBMITTED".equalsIgnoreCase(att.getStatus()) && e.getResultsReleased()) {
                     map.put("score", att.getObtainedMarks());
+                    map.put("obtainedMarks", att.getObtainedMarks());
                 }
             } else {
                 map.put("attemptStatus", "NOT_STARTED");
@@ -539,10 +836,12 @@ public class ExamService {
         map.put("status", attempt.getStatus());
         map.put("savedAnswers", parseAnswers(attempt.getAnswersJson()));
 
-        // Strip correct answer for security
+        // Strip correct answers and explanations for exam security
         List<Map<String, Object>> safeQuestions = parseQuestions(exam.getQuestionsJson()).stream().map(q -> {
             Map<String, Object> safe = new LinkedHashMap<>(q);
             safe.remove("correctAnswer");
+            safe.remove("answer");
+            safe.remove("explanation");
             return safe;
         }).toList();
         map.put("questions", safeQuestions);

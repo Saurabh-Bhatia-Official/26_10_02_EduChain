@@ -9,6 +9,8 @@ class CourseModel {
   final double progress;
   final String status;
   final String instructor;
+  final String? instructorId;
+  final List<Map<String, dynamic>> syllabus;
 
   CourseModel({
     required this.id,
@@ -20,21 +22,38 @@ class CourseModel {
     required this.studentsEnrolled,
     required this.progress,
     this.status = 'Active',
-    this.instructor = 'Dr. Amit Sharma',
+    this.instructor = 'Unassigned',
+    this.instructorId,
+    this.syllabus = const [],
   });
 
   factory CourseModel.fromJson(Map<String, dynamic> json) {
+    final rawSyllabus = json['syllabus'];
+    final parsedSyllabus = rawSyllabus is List
+        ? rawSyllabus
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : <Map<String, dynamic>>[];
+
     return CourseModel(
       id: json['id']?.toString() ?? '',
-      code: json['code']?.toString() ?? 'CS-101',
-      name: json['name']?.toString() ?? 'Course Name',
-      department: json['department']?.toString() ?? 'Computer Science',
-      credits: (json['credits'] as num?)?.toInt() ?? 4,
-      semester: json['semester']?.toString() ?? 'Semester 3',
-      studentsEnrolled: (json['studentsEnrolled'] as num?)?.toInt() ?? 48,
-      progress: (json['progress'] as num?)?.toDouble() ?? 0.65,
+      code: (json['courseCode'] ?? json['code'])?.toString() ?? '',
+      name: (json['courseName'] ?? json['name'])?.toString() ?? '',
+      department: json['department']?.toString() ?? '',
+      credits: (json['credits'] as num?)?.toInt() ?? 0,
+      semester: json['semester']?.toString() ?? '',
+      studentsEnrolled:
+          (json['studentsEnrolled'] ?? json['enrollmentCount'] as num?)
+                  ?.toInt() ??
+              0,
+      progress: (json['progress'] as num?)?.toDouble() ?? 0.0,
       status: json['status']?.toString() ?? 'Active',
-      instructor: json['instructor']?.toString() ?? 'Dr. Amit Sharma',
+      instructor:
+          (json['instructorName'] ?? json['instructor'])?.toString() ??
+              'Unassigned',
+      instructorId: json['instructorId']?.toString(),
+      syllabus: parsedSyllabus,
     );
   }
 
@@ -42,7 +61,9 @@ class CourseModel {
     return {
       'id': id,
       'code': code,
+      'courseCode': code,
       'name': name,
+      'courseName': name,
       'department': department,
       'credits': credits,
       'semester': semester,
@@ -50,7 +71,8 @@ class CourseModel {
       'progress': progress,
       'status': status,
       'instructor': instructor,
+      'instructorId': instructorId,
+      'syllabus': syllabus,
     };
   }
 }
-

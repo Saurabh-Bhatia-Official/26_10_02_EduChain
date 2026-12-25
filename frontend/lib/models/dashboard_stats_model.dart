@@ -6,7 +6,11 @@ class AdminDashboardStatsModel {
   final int totalInstructors;
   final int totalInstitutes;
   final int activeClasses;
-  final double attendanceRate;
+  final int activeBatches;
+  final int totalCourses;
+  final int totalDepartments;
+  final double? attendanceRate;
+  final bool hasAttendanceData;
   final String systemStatus;
   final List<StudentModel> recentStudents;
   final List<InstructorModel> recentInstructors;
@@ -16,7 +20,11 @@ class AdminDashboardStatsModel {
     required this.totalInstructors,
     required this.totalInstitutes,
     required this.activeClasses,
-    required this.attendanceRate,
+    required this.activeBatches,
+    required this.totalCourses,
+    required this.totalDepartments,
+    this.attendanceRate,
+    this.hasAttendanceData = false,
     required this.systemStatus,
     this.recentStudents = const [],
     this.recentInstructors = const [],
@@ -40,10 +48,16 @@ class AdminDashboardStatsModel {
     return AdminDashboardStatsModel(
       totalStudents: (json['totalStudents'] as num?)?.toInt() ?? 0,
       totalInstructors: (json['totalInstructors'] as num?)?.toInt() ?? 0,
-      totalInstitutes: (json['totalInstitutes'] as num?)?.toInt() ?? 1,
-      activeClasses: (json['activeClasses'] as num?)?.toInt() ?? 18,
-      attendanceRate: (json['attendanceRate'] as num?)?.toDouble() ?? 92.4,
-      systemStatus: json['systemStatus']?.toString() ?? 'Healthy & Connected',
+      totalInstitutes: (json['totalInstitutes'] as num?)?.toInt() ?? 0,
+      activeClasses: (json['activeClasses'] as num?)?.toInt() ?? 0,
+      activeBatches: (json['activeBatches'] as num?)?.toInt() ??
+          (json['activeClasses'] as num?)?.toInt() ??
+          0,
+      totalCourses: (json['totalCourses'] as num?)?.toInt() ?? 0,
+      totalDepartments: (json['totalDepartments'] as num?)?.toInt() ?? 0,
+      attendanceRate: (json['attendanceRate'] as num?)?.toDouble(),
+      hasAttendanceData: json['hasAttendanceData'] == true,
+      systemStatus: json['systemStatus']?.toString() ?? 'Unknown',
       recentStudents: students,
       recentInstructors: instructors,
     );
@@ -55,7 +69,7 @@ class InstructorDashboardStatsModel {
   final int totalStudents;
   final int upcomingLectures;
   final int pendingAssignments;
-  final double averageClassRating;
+  final double? averageClassRating;
   final List<StudentModel> enrolledStudents;
 
   InstructorDashboardStatsModel({
@@ -63,7 +77,7 @@ class InstructorDashboardStatsModel {
     required this.totalStudents,
     required this.upcomingLectures,
     required this.pendingAssignments,
-    required this.averageClassRating,
+    this.averageClassRating,
     this.enrolledStudents = const [],
   });
 
@@ -76,13 +90,14 @@ class InstructorDashboardStatsModel {
     }
 
     return InstructorDashboardStatsModel(
-      assignedCourses: (json['assignedCourses'] as num?)?.toInt() ?? 4,
+      assignedCourses: (json['assignedCourses'] as num?)?.toInt() ?? 0,
       totalStudents: (json['totalStudents'] as num?)?.toInt() ?? 0,
-      upcomingLectures: (json['upcomingLectures'] as num?)?.toInt() ?? 3,
-      pendingAssignments: (json['pendingAssignments'] as num?)?.toInt() ?? 12,
-      averageClassRating: (json['averageClassRating'] as num?)?.toDouble() ?? 4.8,
+      upcomingLectures: (json['upcomingLectures'] as num?)?.toInt() ??
+          (json['upcomingClasses'] as num?)?.toInt() ??
+          0,
+      pendingAssignments: (json['pendingAssignments'] as num?)?.toInt() ?? 0,
+      averageClassRating: (json['averageClassRating'] as num?)?.toDouble(),
       enrolledStudents: students,
     );
   }
 }
-

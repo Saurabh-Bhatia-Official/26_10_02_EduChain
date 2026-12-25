@@ -55,6 +55,16 @@ public class ClassEntity {
     @Column(length = 50)
     private String status = "Upcoming"; // Upcoming, Live, Completed, Cancelled
 
+    @Column(name = "institute_code")
+    private String instituteCode;
+
+    private String room;
+    private String semester;
+    private String topic;
+
+    @Column(name = "session_type", length = 30)
+    private String sessionType = "LECTURE"; // LECTURE, LAB
+
     @Column(name = "created_at")
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -101,6 +111,21 @@ public class ClassEntity {
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
+    public String getInstituteCode() { return instituteCode; }
+    public void setInstituteCode(String instituteCode) { this.instituteCode = instituteCode; }
+
+    public String getRoom() { return room; }
+    public void setRoom(String room) { this.room = room; }
+
+    public String getSemester() { return semester; }
+    public void setSemester(String semester) { this.semester = semester; }
+
+    public String getTopic() { return topic; }
+    public void setTopic(String topic) { this.topic = topic; }
+
+    public String getSessionType() { return sessionType; }
+    public void setSessionType(String sessionType) { this.sessionType = sessionType; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

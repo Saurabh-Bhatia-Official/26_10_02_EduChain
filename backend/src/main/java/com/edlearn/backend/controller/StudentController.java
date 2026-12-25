@@ -58,20 +58,24 @@ public class StudentController {
 
     @GetMapping
     public List<UserEntity> getAllStudents(HttpServletRequest request, @RequestParam(required = false) String search) {
-        UserEntity actor = accessService.require(request, "admin", "teacher", "instructor");
+        UserEntity actor = accessService.require(request, "admin", "teacher", "instructor", "institute");
         List<UserEntity> list;
-        if ("admin".equalsIgnoreCase(actor.getRole())) {
-            list = actor.getInstituteCode() != null
+        if ("admin".equalsIgnoreCase(actor.getRole()) || "institute".equalsIgnoreCase(actor.getRole())) {
+            list = (actor.getInstituteCode() != null && !actor.getInstituteCode().isBlank())
                     ? userRepository.findByInstituteCodeIgnoreCaseAndRoleIgnoreCaseOrderByCreatedAtDesc(actor.getInstituteCode(), "student")
                     : Collections.emptyList();
-            if (list.isEmpty()) {
-                list = userRepository.findAll().stream().filter(u -> "student".equalsIgnoreCase(u.getRole())).toList();
-            }
         } else {
-            list = studentsInTeacherClassrooms(actor);
-            if (list.isEmpty()) {
-                list = userRepository.findAll().stream().filter(u -> "student".equalsIgnoreCase(u.getRole())).toList();
+            // Teachers see students in their classrooms AND registered students in their institute (isolated strictly to their institute)
+            Map<UUID, UserEntity> visible = new LinkedHashMap<>();
+            for (UserEntity s : studentsInTeacherClassrooms(actor)) {
+                visible.put(s.getId(), s);
             }
+            if (visible.isEmpty() && actor.getInstituteCode() != null && !actor.getInstituteCode().isBlank()) {
+                for (UserEntity s : userRepository.findByInstituteCodeIgnoreCaseAndRoleIgnoreCaseOrderByCreatedAtDesc(actor.getInstituteCode(), "student")) {
+                    visible.put(s.getId(), s);
+                }
+            }
+            list = List.copyOf(visible.values());
         }
         if (search != null && !search.isBlank()) {
             String q = search.toLowerCase();
@@ -163,7 +167,7 @@ public class StudentController {
             student.setStatus("Active");
         }
         if (student.getCourse() == null || student.getCourse().isBlank()) {
-            student.setCourse(student.getClassName() != null && !student.getClassName().isBlank() ? student.getClassName() : "Computer Science & Engineering");
+            student.setCourse(student.getClassName() != null && !student.getClassName().isBlank() ? student.getClassName() : null);
         }
         if (student.getClassName() == null || student.getClassName().isBlank()) {
             student.setClassName(student.getCourse());
@@ -171,41 +175,35 @@ public class StudentController {
         if (student.getDepartment() == null || student.getDepartment().isBlank()) {
             student.setDepartment(student.getCourse());
         }
-        if (student.getSemester() == null || student.getSemester().isBlank()) {
-            student.setSemester("Semester 1");
+        if (student.getSemester() != null && student.getSemester().isBlank()) {
+            student.setSemester(null);
         }
-        if (student.getGender() == null || student.getGender().isBlank()) {
-            student.setGender("Other");
+        if (student.getGender() != null && student.getGender().isBlank()) {
+            student.setGender(null);
         }
-        if (student.getDob() == null || student.getDob().isBlank()) {
-            student.setDob("2000-01-01");
+        if (student.getDob() != null && student.getDob().isBlank()) {
+            student.setDob(null);
         }
-        if (student.getAddress() == null || student.getAddress().isBlank()) {
-            student.setAddress("Campus Hostel");
+        if (student.getAddress() != null && student.getAddress().isBlank()) {
+            student.setAddress(null);
         }
-        if (student.getFatherName() == null || student.getFatherName().isBlank()) {
-            student.setFatherName("Guardian of " + student.getName());
+        if (student.getFatherName() != null && student.getFatherName().isBlank()) {
+            student.setFatherName(null);
         }
-        if (student.getFatherPhone() == null || student.getFatherPhone().isBlank()) {
-            student.setFatherPhone(student.getPhone() != null && !student.getPhone().isBlank() ? student.getPhone() : "+91 99999 99999");
+        if (student.getFatherPhone() != null && student.getFatherPhone().isBlank()) {
+            student.setFatherPhone(null);
         }
-        if (student.getFatherEmail() == null || student.getFatherEmail().isBlank()) {
-            student.setFatherEmail(student.getEmail().replace("@", ".parent@"));
+        if (student.getFatherEmail() != null && student.getFatherEmail().isBlank()) {
+            student.setFatherEmail(null);
         }
-        if (student.getMotherName() == null || student.getMotherName().isBlank()) {
-            student.setMotherName("Guardian");
+        if (student.getMotherName() != null && student.getMotherName().isBlank()) {
+            student.setMotherName(null);
         }
-        if (student.getMotherPhone() == null || student.getMotherPhone().isBlank()) {
-            student.setMotherPhone(student.getPhone() != null && !student.getPhone().isBlank() ? student.getPhone() : "+91 99999 99999");
+        if (student.getMotherPhone() != null && student.getMotherPhone().isBlank()) {
+            student.setMotherPhone(null);
         }
-        if (student.getMotherEmail() == null || student.getMotherEmail().isBlank()) {
-            student.setMotherEmail(student.getEmail().replace("@", ".mother@"));
-        }
-        if (student.getInstituteCode() == null || student.getInstituteCode().isBlank()) {
-            student.setInstituteCode("DEFAULT");
-        }
-        if (student.getInstituteName() == null || student.getInstituteName().isBlank()) {
-            student.setInstituteName("Default Institute");
+        if (student.getMotherEmail() != null && student.getMotherEmail().isBlank()) {
+            student.setMotherEmail(null);
         }
 
         try {

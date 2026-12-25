@@ -33,6 +33,13 @@ public class CourseEntity {
     @Column(name = "institute_code")
     private String instituteCode;
 
+    private String department;
+    private String semester;
+    private Integer credits;
+
+    @Column(name = "syllabus_json", columnDefinition = "TEXT")
+    private String syllabusJson;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -68,6 +75,18 @@ public class CourseEntity {
 
     public String getInstituteCode() { return instituteCode; }
     public void setInstituteCode(String instituteCode) { this.instituteCode = instituteCode; }
+
+    public String getDepartment() { return department; }
+    public void setDepartment(String department) { this.department = department; }
+
+    public String getSemester() { return semester; }
+    public void setSemester(String semester) { this.semester = semester; }
+
+    public Integer getCredits() { return credits; }
+    public void setCredits(Integer credits) { this.credits = credits; }
+
+    public String getSyllabusJson() { return syllabusJson; }
+    public void setSyllabusJson(String syllabusJson) { this.syllabusJson = syllabusJson; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

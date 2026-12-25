@@ -8,11 +8,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
-import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -25,9 +23,6 @@ public class ClassService {
     private final EnrollmentRepository enrollmentRepository;
     private final UserRepository userRepository;
     private final UserOAuthTokenRepository oauthTokenRepository;
-
-    private static final String MEET_ALPHABET = "abcdefghijklmnopqrstuvwxyz";
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     public ClassService(ClassRepository classRepository,
                         CourseRepository courseRepository,
@@ -44,39 +39,21 @@ public class ClassService {
     }
 
     /**
-     * Generates a Google Meet link using Google Calendar OAuth integration or standard Google Meet code syntax (3-4-3 format).
+     * Real Google Meet automatic creation requires Google Calendar OAuth credentials and API integration.
+     * We do NOT fabricate random meeting links.
      */
     public Map<String, Object> generateGoogleMeetLink(UserEntity instructor, Map<String, Object> details) {
-        // Check if instructor has OAuth token connected
         Optional<UserOAuthTokenEntity> oauthOpt = oauthTokenRepository.findByUserId(instructor.getId());
-        String calendarEventId = null;
-        String meetUrl;
-
-        // If Google OAuth connected and token is valid, we can tie calendar event metadata
-        if (oauthOpt.isPresent() && oauthOpt.get().getAccessToken() != null) {
-            calendarEventId = "gcal_" + UUID.randomUUID().toString().substring(0, 12);
+        if (oauthOpt.isEmpty() || oauthOpt.get().getAccessToken() == null || oauthOpt.get().getAccessToken().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Google Meet API integration is not configured (missing Google OAuth / Calendar API credentials). Please paste a real Google Meet URL created in Google Meet or Google Calendar."
+            );
         }
-
-        // Generate authentic Google Meet link format: https://meet.google.com/xxx-yyyy-zzz
-        String part1 = generateCodePart(3);
-        String part2 = generateCodePart(4);
-        String part3 = generateCodePart(3);
-        meetUrl = "https://meet.google.com/" + part1 + "-" + part2 + "-" + part3;
-
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("meetUrl", meetUrl);
-        result.put("calendarEventId", calendarEventId);
-        result.put("provider", "Google Calendar API & Meet");
-        result.put("generatedAt", LocalDateTime.now().toString());
-        return result;
-    }
-
-    private String generateCodePart(int length) {
-        StringBuilder sb = new StringBuilder(length);
-        for (int i = 0; i < length; i++) {
-            sb.append(MEET_ALPHABET.charAt(RANDOM.nextInt(MEET_ALPHABET.length())));
-        }
-        return sb.toString();
+        throw new ResponseStatusException(
+                HttpStatus.NOT_IMPLEMENTED,
+                "Google Calendar API client is not configured in this backend. Please paste a real Google Meet URL created in Google Meet or Google Calendar."
+        );
     }
 
     public String validateAndNormalizeMeetUrl(String url) {
@@ -88,120 +65,187 @@ public class ClassService {
             URI uri = URI.create(trimmed);
             if (!"https".equalsIgnoreCase(uri.getScheme()) ||
                 uri.getHost() == null ||
-                (!uri.getHost().equalsIgnoreCase("meet.google.com") && !uri.getHost().endsWith(".google.com"))) {
+                !"meet.google.com".equalsIgnoreCase(uri.getHost()) ||
+                uri.getPort() != -1 ||
+                uri.getRawUserInfo() != null ||
+                uri.getPath() == null ||
+                uri.getPath().length() <= 1) {
                 throw new IllegalArgumentException();
             }
-            return trimmed;
+            return uri.toString();
         } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please provide a valid Google Meet URL (e.g. https://meet.google.com/abc-defg-hij)");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please provide a valid Google Meet URL (e.g. https://meet.google.com/abc-defg-hij).");
+        }
+    }
+
+    private void requireSameInstitute(UserEntity actor, ClassEntity cls) {
+        String clsInst = cls.getInstituteCode();
+        if (clsInst == null || clsInst.isBlank()) {
+            clsInst = cls.getInstructor() != null ? cls.getInstructor().getInstituteCode() : null;
+        }
+        if (actor.getInstituteCode() == null || actor.getInstituteCode().isBlank()
+                || clsInst == null || clsInst.isBlank()
+                || !actor.getInstituteCode().equalsIgnoreCase(clsInst)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Class not found.");
         }
     }
 
     @Transactional
-    public Map<String, Object> createClass(UserEntity instructor, Map<String, Object> body) {
-        String title = (String) body.get("title");
-        if (title == null || title.trim().isEmpty()) {
+    public Map<String, Object> createClass(UserEntity actor, Map<String, Object> body) {
+        if (actor.getInstituteCode() == null || actor.getInstituteCode().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your account is not linked to an institute.");
+        }
+        String title = Objects.toString(body.get("title"), "").trim();
+        if (title.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Class title is required.");
         }
 
-        String classDate = (String) body.get("classDate");
-        if (classDate == null || classDate.trim().isEmpty()) {
+        String classDate = Objects.toString(body.get("classDate"), "").trim();
+        if (classDate.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Class date is required.");
         }
 
-        String startTime = (String) body.get("startTime");
-        String endTime = (String) body.get("endTime");
-        if (startTime == null || startTime.trim().isEmpty() || endTime == null || endTime.trim().isEmpty()) {
+        String startTime = Objects.toString(body.get("startTime"), "").trim();
+        String endTime = Objects.toString(body.get("endTime"), "").trim();
+        if (startTime.isEmpty() || endTime.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Start time and end time are required.");
         }
+        validateTimeRange(startTime, endTime);
 
-        String googleMeetUrl = (String) body.get("googleMeetUrl");
-        if (googleMeetUrl == null || googleMeetUrl.trim().isEmpty()) {
-            googleMeetUrl = (String) body.get("meetLink");
+        String googleMeetUrl = body.get("googleMeetUrl") != null ? body.get("googleMeetUrl").toString().trim()
+                : (body.get("meetLink") != null ? body.get("meetLink").toString().trim() : "");
+
+        if (!googleMeetUrl.isEmpty()) {
+            googleMeetUrl = validateAndNormalizeMeetUrl(googleMeetUrl);
+        } else {
+            googleMeetUrl = null;
         }
 
-        // If auto-generate requested or meet link empty, generate one
-        if (googleMeetUrl == null || googleMeetUrl.trim().isEmpty() || Boolean.TRUE.equals(body.get("autoGenerateMeet"))) {
-            Map<String, Object> generated = generateGoogleMeetLink(instructor, body);
-            googleMeetUrl = (String) generated.get("meetUrl");
-        } else {
-            googleMeetUrl = validateAndNormalizeMeetUrl(googleMeetUrl);
+        UserEntity instructor = actor;
+        if ("admin".equalsIgnoreCase(actor.getRole()) && body.get("instructorId") != null && !body.get("instructorId").toString().isBlank()) {
+            UUID insId = UUID.fromString(body.get("instructorId").toString().trim());
+            UserEntity candidate = userRepository.findById(insId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Instructor not found."));
+            if (!actor.getInstituteCode().equalsIgnoreCase(candidate.getInstituteCode())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Instructor does not belong to your institute.");
+            }
+            instructor = candidate;
         }
 
         ClassEntity cls = new ClassEntity();
         cls.setInstructor(instructor);
-        cls.setTitle(title.trim());
-        cls.setSubject((String) body.get("subject"));
-        cls.setDescription((String) body.get("description"));
-        cls.setClassDate(classDate.trim());
-        cls.setStartTime(startTime.trim());
-        cls.setEndTime(endTime.trim());
+        cls.setInstituteCode(actor.getInstituteCode());
+        cls.setTitle(title);
+        cls.setSubject(trimOrNull(body.get("subject")));
+        cls.setDescription(trimOrNull(body.get("description")));
+        cls.setTopic(trimOrNull(body.get("topic")));
+        cls.setRoom(trimOrNull(body.get("room")));
+        cls.setSemester(trimOrNull(body.get("semester")));
+        String sessionType = trimOrNull(body.get("sessionType"));
+        cls.setSessionType(sessionType != null ? sessionType.toUpperCase(Locale.ROOT) : "LECTURE");
+        cls.setClassDate(classDate);
+        cls.setStartTime(startTime);
+        cls.setEndTime(endTime);
         cls.setGoogleMeetUrl(googleMeetUrl);
-        cls.setThumbnailUrl((String) body.get("thumbnailUrl"));
+        cls.setThumbnailUrl(trimOrNull(body.get("thumbnailUrl")));
         cls.setStatus("Upcoming");
 
-        if (body.get("durationMinutes") != null) {
-            cls.setDurationMinutes(((Number) body.get("durationMinutes")).intValue());
+        if (body.get("durationMinutes") instanceof Number n && n.intValue() > 0) {
+            cls.setDurationMinutes(n.intValue());
         } else {
             cls.setDurationMinutes(calculateDurationMinutes(startTime, endTime));
         }
 
-        // Associate with course
         if (body.get("courseId") != null && !body.get("courseId").toString().isBlank()) {
-            try {
-                UUID courseId = UUID.fromString(body.get("courseId").toString());
-                courseRepository.findById(courseId).ifPresent(cls::setCourse);
-            } catch (Exception ignored) {}
+            UUID courseId = UUID.fromString(body.get("courseId").toString().trim());
+            CourseEntity course = courseRepository.findById(courseId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found."));
+            if (!actor.getInstituteCode().equalsIgnoreCase(course.getInstituteCode())) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found.");
+            }
+            cls.setCourse(course);
+            if (cls.getSemester() == null) cls.setSemester(course.getSemester());
         }
 
-        // Associate with batch
         if (body.get("batchId") != null && !body.get("batchId").toString().isBlank()) {
-            try {
-                UUID batchId = UUID.fromString(body.get("batchId").toString());
-                batchRepository.findById(batchId).ifPresent(cls::setBatch);
-            } catch (Exception ignored) {}
+            UUID batchId = UUID.fromString(body.get("batchId").toString().trim());
+            BatchEntity batch = batchRepository.findById(batchId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Batch not found."));
+            if (!actor.getInstituteCode().equalsIgnoreCase(batch.getInstituteCode())) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Batch not found.");
+            }
+            cls.setBatch(batch);
         }
 
         ClassEntity saved = classRepository.save(cls);
-        return formatClass(saved, instructor);
+        return formatClass(saved, actor);
     }
 
     @Transactional
     public Map<String, Object> updateClass(UserEntity actor, UUID classId, Map<String, Object> body) {
         ClassEntity cls = classRepository.findById(classId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Class not found."));
+        requireSameInstitute(actor, cls);
 
-        // Only class instructor or admin can edit
-        if (!"admin".equalsIgnoreCase(actor.getRole()) && !cls.getInstructor().getId().equals(actor.getId())) {
+        if (!"admin".equalsIgnoreCase(actor.getRole()) && (cls.getInstructor() == null || !cls.getInstructor().getId().equals(actor.getId()))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are only permitted to edit your own classes.");
         }
 
-        if (body.get("title") != null) cls.setTitle(body.get("title").toString().trim());
-        if (body.get("subject") != null) cls.setSubject(body.get("subject").toString().trim());
-        if (body.get("description") != null) cls.setDescription(body.get("description").toString());
-        if (body.get("classDate") != null) cls.setClassDate(body.get("classDate").toString().trim());
-        if (body.get("startTime") != null) cls.setStartTime(body.get("startTime").toString().trim());
-        if (body.get("endTime") != null) cls.setEndTime(body.get("endTime").toString().trim());
-        if (body.get("durationMinutes") != null) cls.setDurationMinutes(((Number) body.get("durationMinutes")).intValue());
-        if (body.get("status") != null) cls.setStatus(body.get("status").toString().trim());
-        if (body.get("thumbnailUrl") != null) cls.setThumbnailUrl(body.get("thumbnailUrl").toString());
+        if (body.containsKey("title")) {
+            String t = Objects.toString(body.get("title"), "").trim();
+            if (t.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Class title cannot be empty.");
+            cls.setTitle(t);
+        }
+        if (body.containsKey("subject")) cls.setSubject(trimOrNull(body.get("subject")));
+        if (body.containsKey("description")) cls.setDescription(trimOrNull(body.get("description")));
+        if (body.containsKey("topic")) cls.setTopic(trimOrNull(body.get("topic")));
+        if (body.containsKey("room")) cls.setRoom(trimOrNull(body.get("room")));
+        if (body.containsKey("semester")) cls.setSemester(trimOrNull(body.get("semester")));
+        if (body.containsKey("sessionType")) {
+            String st = trimOrNull(body.get("sessionType"));
+            if (st != null) cls.setSessionType(st.toUpperCase(Locale.ROOT));
+        }
+        if (body.containsKey("classDate")) {
+            String d = Objects.toString(body.get("classDate"), "").trim();
+            if (!d.isEmpty()) cls.setClassDate(d);
+        }
+        if (body.containsKey("startTime")) {
+            String s = Objects.toString(body.get("startTime"), "").trim();
+            if (!s.isEmpty()) cls.setStartTime(s);
+        }
+        if (body.containsKey("endTime")) {
+            String e = Objects.toString(body.get("endTime"), "").trim();
+            if (!e.isEmpty()) cls.setEndTime(e);
+        }
+        validateTimeRange(cls.getStartTime(), cls.getEndTime());
 
-        if (body.get("googleMeetUrl") != null) {
-            cls.setGoogleMeetUrl(validateAndNormalizeMeetUrl(body.get("googleMeetUrl").toString()));
-        } else if (body.get("meetLink") != null) {
-            cls.setGoogleMeetUrl(validateAndNormalizeMeetUrl(body.get("meetLink").toString()));
+        if (body.get("durationMinutes") instanceof Number n && n.intValue() > 0) {
+            cls.setDurationMinutes(n.intValue());
+        } else {
+            cls.setDurationMinutes(calculateDurationMinutes(cls.getStartTime(), cls.getEndTime()));
+        }
+        if (body.get("status") != null && !body.get("status").toString().isBlank()) {
+            cls.setStatus(body.get("status").toString().trim());
+        }
+        if (body.containsKey("thumbnailUrl")) cls.setThumbnailUrl(trimOrNull(body.get("thumbnailUrl")));
+
+        if (body.containsKey("googleMeetUrl") || body.containsKey("meetLink")) {
+            String url = body.containsKey("googleMeetUrl")
+                    ? Objects.toString(body.get("googleMeetUrl"), "").trim()
+                    : Objects.toString(body.get("meetLink"), "").trim();
+            cls.setGoogleMeetUrl(url.isEmpty() ? null : validateAndNormalizeMeetUrl(url));
         }
 
         if (body.get("courseId") != null && !body.get("courseId").toString().isBlank()) {
-            try {
-                courseRepository.findById(UUID.fromString(body.get("courseId").toString())).ifPresent(cls::setCourse);
-            } catch (Exception ignored) {}
+            courseRepository.findById(UUID.fromString(body.get("courseId").toString().trim()))
+                    .filter(c -> actor.getInstituteCode().equalsIgnoreCase(c.getInstituteCode()))
+                    .ifPresent(cls::setCourse);
         }
 
         if (body.get("batchId") != null && !body.get("batchId").toString().isBlank()) {
-            try {
-                batchRepository.findById(UUID.fromString(body.get("batchId").toString())).ifPresent(cls::setBatch);
-            } catch (Exception ignored) {}
+            batchRepository.findById(UUID.fromString(body.get("batchId").toString().trim()))
+                    .filter(b -> actor.getInstituteCode().equalsIgnoreCase(b.getInstituteCode()))
+                    .ifPresent(cls::setBatch);
         }
 
         return formatClass(classRepository.save(cls), actor);
@@ -211,8 +255,9 @@ public class ClassService {
     public void deleteClass(UserEntity actor, UUID classId) {
         ClassEntity cls = classRepository.findById(classId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Class not found."));
+        requireSameInstitute(actor, cls);
 
-        if (!"admin".equalsIgnoreCase(actor.getRole()) && !cls.getInstructor().getId().equals(actor.getId())) {
+        if (!"admin".equalsIgnoreCase(actor.getRole()) && (cls.getInstructor() == null || !cls.getInstructor().getId().equals(actor.getId()))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are only permitted to delete your own classes.");
         }
 
@@ -220,8 +265,11 @@ public class ClassService {
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> getAllClassesForAdmin() {
-        return classRepository.findAll().stream()
+    public List<Map<String, Object>> getAllClassesForAdmin(String instituteCode) {
+        if (instituteCode == null || instituteCode.isBlank()) {
+            return List.of();
+        }
+        return classRepository.findAllByInstituteCode(instituteCode).stream()
                 .map(c -> formatClass(c, null))
                 .collect(Collectors.toList());
     }
@@ -233,9 +281,6 @@ public class ClassService {
                 .collect(Collectors.toList());
     }
 
-    /**
-     * Students ONLY see classes belonging to their enrolled courses and batches!
-     */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getStudentClasses(UserEntity student) {
         List<EnrollmentEntity> enrollments = enrollmentRepository.findByStudentId(student.getId());
@@ -250,7 +295,9 @@ public class ClassService {
                 .collect(Collectors.toList());
 
         List<UUID> courseIds = enrollments.stream()
-                .map(e -> e.getCourse().getId())
+                .map(EnrollmentEntity::getCourse)
+                .filter(Objects::nonNull)
+                .map(CourseEntity::getId)
                 .collect(Collectors.toList());
 
         Set<UUID> seenClassIds = new HashSet<>();
@@ -258,21 +305,15 @@ public class ClassService {
 
         if (!batchIds.isEmpty()) {
             for (ClassEntity cls : classRepository.findByBatchIdIn(batchIds)) {
-                if (seenClassIds.add(cls.getId())) {
-                    eligibleClasses.add(cls);
-                }
+                if (seenClassIds.add(cls.getId())) eligibleClasses.add(cls);
             }
         }
-
         if (!courseIds.isEmpty()) {
             for (ClassEntity cls : classRepository.findByCourseIdIn(courseIds)) {
-                if (seenClassIds.add(cls.getId())) {
-                    eligibleClasses.add(cls);
-                }
+                if (seenClassIds.add(cls.getId())) eligibleClasses.add(cls);
             }
         }
 
-        // Auto-update status for classes whose time has passed
         return eligibleClasses.stream()
                 .map(c -> formatClass(c, student))
                 .collect(Collectors.toList());
@@ -282,8 +323,8 @@ public class ClassService {
     public Map<String, Object> joinClass(UserEntity user, UUID classId) {
         ClassEntity cls = classRepository.findById(classId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Class not found."));
+        requireSameInstitute(user, cls);
 
-        // If user is student, verify enrollment
         if ("student".equalsIgnoreCase(user.getRole())) {
             boolean isEnrolled = false;
             if (cls.getBatch() != null) {
@@ -292,24 +333,43 @@ public class ClassService {
             if (!isEnrolled && cls.getCourse() != null) {
                 isEnrolled = enrollmentRepository.existsByStudentIdAndCourseId(user.getId(), cls.getCourse().getId());
             }
-
             if (!isEnrolled) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied. You are not enrolled in the course or batch for this class.");
             }
         }
 
-        // Check if class has started or is upcoming
+        if (cls.getGoogleMeetUrl() == null || cls.getGoogleMeetUrl().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No Google Meet link has been configured for this class.");
+        }
+
         ClassTimingInfo timing = checkClassTiming(cls);
+        if (timing.isCompleted || "Cancelled".equalsIgnoreCase(cls.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.GONE, "This meeting link has expired or the class has been cancelled.");
+        }
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("classId", cls.getId().toString());
         response.put("title", cls.getTitle());
         response.put("googleMeetUrl", cls.getGoogleMeetUrl());
-        response.put("status", cls.getStatus());
+        response.put("status", timing.isLiveNow ? "Live" : cls.getStatus());
         response.put("hasStarted", timing.hasStarted);
         response.put("isLiveNow", timing.isLiveNow);
-        response.put("message", timing.hasStarted ? "Redirecting to Google Meet..." : "Class has not started yet. Please wait until scheduled start time.");
+        response.put("message", timing.hasStarted ? "Opening Google Meet session..." : "Class has not started yet. Please wait until scheduled start time.");
         return response;
+    }
+
+    private void validateTimeRange(String startStr, String endStr) {
+        try {
+            LocalTime start = LocalTime.parse(startStr.trim());
+            LocalTime end = LocalTime.parse(endStr.trim());
+            if (!end.isAfter(start)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "End time must be after start time.");
+            }
+        } catch (ResponseStatusException rse) {
+            throw rse;
+        } catch (Exception ignored) {
+            // Allow non-ISO display strings if provided by legacy clients
+        }
     }
 
     private static class ClassTimingInfo {
@@ -329,12 +389,12 @@ public class ClassService {
             LocalDateTime endDateTime = LocalDateTime.of(date, end);
             LocalDateTime now = LocalDateTime.now();
 
-            info.hasStarted = now.isAfter(startDateTime.minusMinutes(15)); // Allow joining 15 mins early
+            info.hasStarted = now.isAfter(startDateTime.minusMinutes(15));
             info.isLiveNow = now.isAfter(startDateTime.minusMinutes(15)) && now.isBefore(endDateTime);
             info.isCompleted = now.isAfter(endDateTime) || "Completed".equalsIgnoreCase(cls.getStatus());
         } catch (Exception e) {
-            info.hasStarted = true;
-            info.isLiveNow = true;
+            info.hasStarted = false;
+            info.isLiveNow = false;
             info.isCompleted = "Completed".equalsIgnoreCase(cls.getStatus());
         }
         return info;
@@ -356,6 +416,10 @@ public class ClassService {
         map.put("id", c.getId().toString());
         map.put("title", c.getTitle());
         map.put("subject", c.getSubject() != null ? c.getSubject() : "");
+        map.put("topic", c.getTopic() != null ? c.getTopic() : "");
+        map.put("room", c.getRoom() != null ? c.getRoom() : "");
+        map.put("semester", c.getSemester() != null ? c.getSemester() : "");
+        map.put("sessionType", c.getSessionType() != null ? c.getSessionType() : "LECTURE");
         map.put("description", c.getDescription() != null ? c.getDescription() : "");
         map.put("classDate", c.getClassDate());
         map.put("startTime", c.getStartTime());
@@ -367,14 +431,11 @@ public class ClassService {
         map.put("thumbnailUrl", c.getThumbnailUrl());
         map.put("createdAt", c.getCreatedAt() != null ? c.getCreatedAt().toString() : null);
 
-        // Instructor info
         if (c.getInstructor() != null) {
             map.put("instructorId", c.getInstructor().getId().toString());
             map.put("instructorName", c.getInstructor().getName());
             map.put("instructorEmail", c.getInstructor().getEmail());
         }
-
-        // Course & Batch info
         if (c.getCourse() != null) {
             map.put("courseId", c.getCourse().getId().toString());
             map.put("courseName", c.getCourse().getCourseName());
@@ -385,8 +446,10 @@ public class ClassService {
         }
 
         ClassTimingInfo timing = checkClassTiming(c);
-        String calculatedStatus = c.getStatus();
-        if (timing.isCompleted) {
+        String calculatedStatus;
+        if ("Cancelled".equalsIgnoreCase(c.getStatus())) {
+            calculatedStatus = "Cancelled";
+        } else if (timing.isCompleted) {
             calculatedStatus = "Completed";
         } else if (timing.isLiveNow) {
             calculatedStatus = "Live";
@@ -394,13 +457,29 @@ public class ClassService {
             calculatedStatus = "Upcoming";
         }
 
+        boolean hasLink = c.getGoogleMeetUrl() != null && !c.getGoogleMeetUrl().isBlank();
         map.put("status", calculatedStatus);
-        map.put("canJoin", timing.hasStarted && !timing.isCompleted);
-        map.put("isLiveNow", timing.isLiveNow);
+        map.put("hasMeetLink", hasLink);
+        map.put("canJoin", hasLink && timing.hasStarted && !timing.isCompleted && !"Cancelled".equalsIgnoreCase(c.getStatus()));
+        map.put("isLiveNow", timing.isLiveNow && !"Cancelled".equalsIgnoreCase(c.getStatus()));
         map.put("isCompleted", timing.isCompleted);
         map.put("notStartedYet", !timing.hasStarted);
-        map.put("statusMessage", !timing.hasStarted ? "Class has not started yet" : (timing.isCompleted ? "Class completed" : "Class is live now"));
+        map.put("statusMessage", "Cancelled".equalsIgnoreCase(c.getStatus())
+                ? "Class cancelled"
+                : timing.isCompleted
+                ? "Class completed / meeting expired"
+                : !hasLink
+                ? "No meeting link attached"
+                : !timing.hasStarted
+                ? "Class has not started yet"
+                : "Class is live now");
 
         return map;
+    }
+
+    private String trimOrNull(Object value) {
+        if (value == null) return null;
+        String s = value.toString().trim();
+        return s.isEmpty() ? null : s;
     }
 }

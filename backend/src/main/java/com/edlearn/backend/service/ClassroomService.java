@@ -1,11 +1,7 @@
 package com.edlearn.backend.service;
 
-import com.edlearn.backend.model.ClassroomEntity;
-import com.edlearn.backend.model.ClassroomMemberEntity;
-import com.edlearn.backend.model.UserEntity;
-import com.edlearn.backend.repository.ClassroomMemberRepository;
-import com.edlearn.backend.repository.ClassroomRepository;
-import com.edlearn.backend.repository.UserRepository;
+import com.edlearn.backend.model.*;
+import com.edlearn.backend.repository.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,14 +20,20 @@ public class ClassroomService {
 
     private final ClassroomRepository classroomRepository;
     private final ClassroomMemberRepository memberRepository;
-    private final UserRepository userRepository;
+    private final CourseRepository courseRepository;
+    private final BatchRepository batchRepository;
+    private final EnrollmentRepository enrollmentRepository;
 
     public ClassroomService(ClassroomRepository classroomRepository,
                             ClassroomMemberRepository memberRepository,
-                            UserRepository userRepository) {
+                            CourseRepository courseRepository,
+                            BatchRepository batchRepository,
+                            EnrollmentRepository enrollmentRepository) {
         this.classroomRepository = classroomRepository;
         this.memberRepository = memberRepository;
-        this.userRepository = userRepository;
+        this.courseRepository = courseRepository;
+        this.batchRepository = batchRepository;
+        this.enrollmentRepository = enrollmentRepository;
     }
 
     private String generateInvitationCode() {
@@ -49,6 +51,9 @@ public class ClassroomService {
 
     @Transactional
     public Map<String, Object> createClassroom(UserEntity creator, Map<String, Object> body) {
+        if (creator.getInstituteCode() == null || creator.getInstituteCode().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your account is not linked to an institute.");
+        }
         String name = (String) body.get("name");
         if (name == null || name.trim().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Classroom name is required.");
@@ -61,10 +66,33 @@ public class ClassroomService {
         classroom.setRoom((String) body.get("room"));
         classroom.setDescription((String) body.get("description"));
         classroom.setBannerUrl((String) body.get("bannerUrl"));
-        
+
         String themeColor = (String) body.get("themeColor");
         if (themeColor != null && !themeColor.isBlank()) {
             classroom.setThemeColor(themeColor.trim());
+        }
+
+        if (body.get("courseId") != null && !body.get("courseId").toString().isBlank()) {
+            UUID courseId = UUID.fromString(body.get("courseId").toString().trim());
+            CourseEntity course = courseRepository.findById(courseId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found."));
+            if (!creator.getInstituteCode().equalsIgnoreCase(course.getInstituteCode())) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found.");
+            }
+            classroom.setCourse(course);
+        }
+
+        if (body.get("batchId") != null && !body.get("batchId").toString().isBlank()) {
+            UUID batchId = UUID.fromString(body.get("batchId").toString().trim());
+            BatchEntity batch = batchRepository.findById(batchId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Batch not found."));
+            if (!creator.getInstituteCode().equalsIgnoreCase(batch.getInstituteCode())) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Batch not found.");
+            }
+            classroom.setBatch(batch);
+            if (classroom.getCourse() == null && batch.getCourse() != null) {
+                classroom.setCourse(batch.getCourse());
+            }
         }
 
         classroom.setPublic(Boolean.TRUE.equals(body.get("isPublic")));
@@ -77,19 +105,20 @@ public class ClassroomService {
 
         ClassroomEntity saved = classroomRepository.save(classroom);
 
-        // Add creator as primary TEACHER
         ClassroomMemberEntity member = new ClassroomMemberEntity(saved, creator, "TEACHER", "ACTIVE");
         memberRepository.save(member);
 
-        return formatClassroom(saved, "TEACHER");
+        return formatClassroom(saved, "TEACHER", "ACTIVE");
     }
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getUserClassrooms(UserEntity user) {
         List<ClassroomMemberEntity> memberships = memberRepository.findByUserIdAndStatus(user.getId(), "ACTIVE");
         return memberships.stream()
-                .map(m -> formatClassroom(m.getClassroom(), m.getRole()))
-                .filter(m -> !Boolean.TRUE.equals(m.get("isArchived")))
+                .filter(m -> m.getClassroom() != null && !m.getClassroom().isArchived())
+                .filter(m -> user.getInstituteCode() == null || m.getClassroom().getInstituteCode() == null
+                        || user.getInstituteCode().equalsIgnoreCase(m.getClassroom().getInstituteCode()))
+                .map(m -> formatClassroom(m.getClassroom(), m.getRole(), m.getStatus()))
                 .collect(Collectors.toList());
     }
 
@@ -97,6 +126,7 @@ public class ClassroomService {
     public Map<String, Object> getClassroomDetails(UserEntity user, UUID classroomId) {
         ClassroomEntity classroom = classroomRepository.findById(classroomId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Classroom not found."));
+        requireSameInstitute(user, classroom);
 
         Optional<ClassroomMemberEntity> memberOpt = memberRepository.findByClassroomIdAndUserId(classroomId, user.getId());
         boolean isAdmin = isInstituteAdmin(user, classroom);
@@ -109,9 +139,7 @@ public class ClassroomService {
         String userRole = activeMember ? memberOpt.map(ClassroomMemberEntity::getRole).orElse("GUEST") : isAdmin ? "ADMIN" : "GUEST";
         String memberStatus = memberOpt.map(ClassroomMemberEntity::getStatus).orElse("NONE");
 
-        Map<String, Object> map = formatClassroom(classroom, userRole);
-        map.put("membershipStatus", memberStatus);
-        return map;
+        return formatClassroom(classroom, userRole, memberStatus);
     }
 
     @Transactional(readOnly = true)
@@ -140,10 +168,20 @@ public class ClassroomService {
         if (body.containsKey("themeColor")) classroom.setThemeColor((String) body.get("themeColor"));
         if (body.containsKey("isPublic")) classroom.setPublic(Boolean.TRUE.equals(body.get("isPublic")));
         if (body.containsKey("requiresApproval")) classroom.setRequiresApproval(Boolean.TRUE.equals(body.get("requiresApproval")));
+        if (body.containsKey("courseId") && body.get("courseId") != null && !body.get("courseId").toString().isBlank()) {
+            courseRepository.findById(UUID.fromString(body.get("courseId").toString().trim()))
+                    .filter(c -> user.getInstituteCode().equalsIgnoreCase(c.getInstituteCode()))
+                    .ifPresent(classroom::setCourse);
+        }
+        if (body.containsKey("batchId") && body.get("batchId") != null && !body.get("batchId").toString().isBlank()) {
+            batchRepository.findById(UUID.fromString(body.get("batchId").toString().trim()))
+                    .filter(b -> user.getInstituteCode().equalsIgnoreCase(b.getInstituteCode()))
+                    .ifPresent(classroom::setBatch);
+        }
         classroom.setUpdatedAt(LocalDateTime.now());
 
         ClassroomEntity saved = classroomRepository.save(classroom);
-        return formatClassroom(saved, "TEACHER");
+        return formatClassroom(saved, "TEACHER", "ACTIVE");
     }
 
     @Transactional
@@ -154,17 +192,28 @@ public class ClassroomService {
         ClassroomEntity classroom = classroomRepository.findByInvitationCodeIgnoreCase(code.trim())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invalid invitation code. No matching classroom found."));
 
+        // Enforce institute isolation
+        requireSameInstitute(user, classroom);
+
         if (classroom.isArchived()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This classroom is archived and not accepting new enrollments.");
+        }
+
+        // Enforce batch/course eligibility if classroom is restricted to a batch and requires enrollment
+        if ("student".equalsIgnoreCase(user.getRole()) && classroom.getBatch() != null) {
+            boolean enrolledInBatch = enrollmentRepository.existsByStudentIdAndBatchId(user.getId(), classroom.getBatch().getId());
+            if (!enrolledInBatch && !classroom.isPublic()) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This classroom is restricted to students enrolled in batch " + classroom.getBatch().getBatchName() + ".");
+            }
         }
 
         Optional<ClassroomMemberEntity> existingOpt = memberRepository.findByClassroomIdAndUserId(classroom.getId(), user.getId());
         if (existingOpt.isPresent()) {
             ClassroomMemberEntity existing = existingOpt.get();
             if ("ACTIVE".equalsIgnoreCase(existing.getStatus())) {
-                return Map.of("message", "Already enrolled in this classroom.", "status", "ACTIVE", "classroom", formatClassroom(classroom, existing.getRole()));
+                return Map.of("message", "Already enrolled in this classroom.", "status", "ACTIVE", "classroom", formatClassroom(classroom, existing.getRole(), existing.getStatus()));
             } else if ("PENDING_APPROVAL".equalsIgnoreCase(existing.getStatus())) {
-                return Map.of("message", "Your enrollment request is awaiting teacher approval.", "status", "PENDING_APPROVAL", "classroom", formatClassroom(classroom, existing.getRole()));
+                return Map.of("message", "Your enrollment request is awaiting teacher approval.", "status", "PENDING_APPROVAL", "classroom", formatClassroom(classroom, existing.getRole(), existing.getStatus()));
             }
         }
 
@@ -180,7 +229,7 @@ public class ClassroomService {
         memberRepository.save(member);
 
         String message = "ACTIVE".equals(status) ? "Successfully enrolled in classroom!" : "Enrollment request submitted. Awaiting teacher approval.";
-        return Map.of("message", message, "status", status, "classroom", formatClassroom(classroom, role));
+        return Map.of("message", message, "status", status, "classroom", formatClassroom(classroom, role, status));
     }
 
     @Transactional(readOnly = true)
@@ -216,10 +265,8 @@ public class ClassroomService {
         Map<String, Object> response = new HashMap<>();
         response.put("teachers", teachers);
         response.put("students", students);
-        
-        // Only return pending queue to teachers or admins
-        boolean canManage = canManageClassroom(user, classroom);
-        if (canManage) {
+
+        if (canManageClassroom(user, classroom)) {
             response.put("pendingApprovals", pending);
         }
 
@@ -269,14 +316,25 @@ public class ClassroomService {
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> searchPublicClassrooms(String query) {
-        List<ClassroomEntity> list;
-        if (query != null && !query.trim().isEmpty()) {
-            list = classroomRepository.searchPublicClassrooms(query.trim());
-        } else {
-            list = classroomRepository.findPublicClassrooms();
+    public List<Map<String, Object>> searchPublicClassrooms(String instituteCode, String query, UserEntity viewer) {
+        if (instituteCode == null || instituteCode.isBlank()) {
+            return List.of();
         }
-        return list.stream().map(c -> formatClassroom(c, "GUEST")).collect(Collectors.toList());
+        List<ClassroomEntity> list = (query != null && !query.trim().isEmpty())
+                ? classroomRepository.searchPublicClassroomsByInstitute(instituteCode.trim(), query.trim())
+                : classroomRepository.findPublicClassroomsByInstitute(instituteCode.trim());
+        return list.stream().map(c -> {
+            String myRole = "GUEST";
+            String memberStatus = "NONE";
+            if (viewer != null) {
+                Optional<ClassroomMemberEntity> m = memberRepository.findByClassroomIdAndUserId(c.getId(), viewer.getId());
+                if (m.isPresent()) {
+                    myRole = m.get().getRole();
+                    memberStatus = m.get().getStatus();
+                }
+            }
+            return formatClassroom(c, myRole, memberStatus);
+        }).collect(Collectors.toList());
     }
 
     private boolean canManageClassroom(UserEntity user, ClassroomEntity classroom) {
@@ -308,7 +366,7 @@ public class ClassroomService {
         }
     }
 
-    private Map<String, Object> formatClassroom(ClassroomEntity c, String userRole) {
+    private Map<String, Object> formatClassroom(ClassroomEntity c, String userRole, String membershipStatus) {
         Map<String, Object> map = new HashMap<>();
         map.put("id", c.getId());
         map.put("name", c.getName());
@@ -322,10 +380,16 @@ public class ClassroomService {
         map.put("isPublic", c.isPublic());
         map.put("requiresApproval", c.isRequiresApproval());
         map.put("isArchived", c.isArchived());
+        map.put("instituteCode", c.getInstituteCode());
+        map.put("courseId", c.getCourse() != null ? c.getCourse().getId().toString() : null);
+        map.put("courseName", c.getCourse() != null ? c.getCourse().getCourseName() : null);
+        map.put("batchId", c.getBatch() != null ? c.getBatch().getId().toString() : null);
+        map.put("batchName", c.getBatch() != null ? c.getBatch().getBatchName() : null);
         map.put("creatorName", c.getCreator() != null ? c.getCreator().getName() : "Instructor");
         map.put("creatorEmail", c.getCreator() != null ? c.getCreator().getEmail() : "");
         map.put("studentCount", memberRepository.countActiveStudents(c.getId()));
         map.put("myRole", userRole);
+        map.put("membershipStatus", membershipStatus);
         map.put("createdAt", c.getCreatedAt().toString());
         return map;
     }

@@ -2,6 +2,8 @@ package com.edlearn.backend.service;
 
 import com.edlearn.backend.model.*;
 import com.edlearn.backend.repository.*;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +21,7 @@ public class CourseBatchService {
     private final EnrollmentRepository enrollmentRepository;
     private final UserRepository userRepository;
     private final StudentProfileRepository studentProfileRepository;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public CourseBatchService(CourseRepository courseRepository,
                               BatchRepository batchRepository,
@@ -32,27 +35,37 @@ public class CourseBatchService {
         this.studentProfileRepository = studentProfileRepository;
     }
 
+    private void requireSameInstitute(UserEntity actor, String targetInstituteCode, String notFoundMessage) {
+        if (actor.getInstituteCode() == null || actor.getInstituteCode().isBlank()
+                || targetInstituteCode == null || targetInstituteCode.isBlank()
+                || !actor.getInstituteCode().equalsIgnoreCase(targetInstituteCode)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, notFoundMessage);
+        }
+    }
+
     // ================= Courses =================
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getAllCourses(String instituteCode) {
-        List<CourseEntity> list;
-        if (instituteCode != null && !instituteCode.isBlank()) {
-            list = courseRepository.findByInstituteCodeIgnoreCaseOrderByCreatedAtDesc(instituteCode);
-        } else {
-            list = courseRepository.findAll();
+        if (instituteCode == null || instituteCode.isBlank()) {
+            return List.of();
         }
-        return list.stream().map(this::formatCourse).collect(Collectors.toList());
+        return courseRepository.findByInstituteCodeIgnoreCaseOrderByCreatedAtDesc(instituteCode)
+                .stream().map(this::formatCourse).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> getCourseById(UUID id) {
+    public Map<String, Object> getCourseById(UserEntity actor, UUID id) {
         CourseEntity course = courseRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found."));
+        requireSameInstitute(actor, course.getInstituteCode(), "Course not found.");
         return formatCourse(course);
     }
 
     @Transactional
     public Map<String, Object> createCourse(UserEntity actor, Map<String, Object> body) {
+        if (actor.getInstituteCode() == null || actor.getInstituteCode().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your account is not linked to an institute.");
+        }
         String name = (String) body.get("courseName");
         if (name == null || name.trim().isEmpty()) {
             name = (String) body.get("name");
@@ -63,27 +76,45 @@ public class CourseBatchService {
 
         CourseEntity course = new CourseEntity();
         course.setCourseName(name.trim());
-        course.setCourseCode((String) body.get("courseCode"));
-        if (course.getCourseCode() == null || course.getCourseCode().isBlank()) {
-            course.setCourseCode("CRS-" + (100 + new Random().nextInt(900)));
+        String code = body.get("courseCode") != null ? body.get("courseCode").toString().trim()
+                : (body.get("code") != null ? body.get("code").toString().trim() : null);
+        course.setCourseCode(code != null && !code.isBlank() ? code : "CRS-" + (100 + new Random().nextInt(900)));
+        course.setDescription(body.get("description") != null ? body.get("description").toString() : null);
+        course.setThumbnailUrl(body.get("thumbnailUrl") != null ? body.get("thumbnailUrl").toString() : null);
+        course.setDepartment(trimOrNull(body.get("department")));
+        course.setSemester(trimOrNull(body.get("semester")));
+        if (body.get("credits") instanceof Number n) {
+            course.setCredits(n.intValue());
+        } else if (body.get("credits") != null) {
+            try {
+                course.setCredits(Integer.parseInt(body.get("credits").toString().trim()));
+            } catch (NumberFormatException ignored) {}
         }
-        course.setDescription((String) body.get("description"));
-        course.setThumbnailUrl((String) body.get("thumbnailUrl"));
+        if (body.containsKey("syllabus") || body.containsKey("syllabusUnits")) {
+            Object rawSyllabus = body.containsKey("syllabus") ? body.get("syllabus") : body.get("syllabusUnits");
+            course.setSyllabusJson(serializeSyllabus(rawSyllabus));
+        }
         course.setInstituteCode(actor.getInstituteCode());
 
-        // Assign instructor if given or if actor is instructor
-        if (body.get("instructorId") != null) {
-            String insIdStr = body.get("instructorId").toString();
+        // Strict instructor relationship: validate instructor belongs to same institute
+        if (body.get("instructorId") != null && !body.get("instructorId").toString().isBlank()) {
             try {
-                userRepository.findById(UUID.fromString(insIdStr)).ifPresent(course::setInstructor);
-            } catch (Exception ignored) {}
+                UUID insUuid = UUID.fromString(body.get("instructorId").toString().trim());
+                UserEntity ins = userRepository.findById(insUuid)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Instructor not found."));
+                if (!actor.getInstituteCode().equalsIgnoreCase(ins.getInstituteCode())) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Instructor does not belong to your institute.");
+                }
+                course.setInstructor(ins);
+            } catch (IllegalArgumentException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid instructorId.");
+            }
         } else if ("instructor".equalsIgnoreCase(actor.getRole()) || "teacher".equalsIgnoreCase(actor.getRole())) {
             course.setInstructor(actor);
         }
 
         CourseEntity saved = courseRepository.save(course);
 
-        // Auto-create default batch if requested
         String defaultBatchName = (String) body.get("defaultBatchName");
         if (defaultBatchName != null && !defaultBatchName.isBlank()) {
             BatchEntity batch = new BatchEntity(defaultBatchName.trim(), saved);
@@ -95,48 +126,89 @@ public class CourseBatchService {
     }
 
     @Transactional
-    public Map<String, Object> updateCourse(UUID id, Map<String, Object> body) {
+    public Map<String, Object> updateCourse(UserEntity actor, UUID id, Map<String, Object> body) {
         CourseEntity course = courseRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found."));
+        requireSameInstitute(actor, course.getInstituteCode(), "Course not found.");
 
-        if (body.get("courseName") != null) course.setCourseName(body.get("courseName").toString().trim());
-        if (body.get("courseCode") != null) course.setCourseCode(body.get("courseCode").toString().trim());
-        if (body.get("description") != null) course.setDescription(body.get("description").toString());
-        if (body.get("thumbnailUrl") != null) course.setThumbnailUrl(body.get("thumbnailUrl").toString());
+        if (!"admin".equalsIgnoreCase(actor.getRole())
+                && (course.getInstructor() == null || !course.getInstructor().getId().equals(actor.getId()))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only update courses assigned to you.");
+        }
+
+        if (body.get("courseName") != null || body.get("name") != null) {
+            String newName = Objects.toString(body.getOrDefault("courseName", body.get("name")), "").trim();
+            if (!newName.isEmpty()) course.setCourseName(newName);
+        }
+        if (body.get("courseCode") != null || body.get("code") != null) {
+            String newCode = Objects.toString(body.getOrDefault("courseCode", body.get("code")), "").trim();
+            if (!newCode.isEmpty()) course.setCourseCode(newCode);
+        }
+        if (body.containsKey("description")) course.setDescription(trimOrNull(body.get("description")));
+        if (body.containsKey("thumbnailUrl")) course.setThumbnailUrl(trimOrNull(body.get("thumbnailUrl")));
+        if (body.containsKey("department")) course.setDepartment(trimOrNull(body.get("department")));
+        if (body.containsKey("semester")) course.setSemester(trimOrNull(body.get("semester")));
+        if (body.containsKey("credits")) {
+            if (body.get("credits") instanceof Number n) {
+                course.setCredits(n.intValue());
+            } else if (body.get("credits") != null) {
+                try {
+                    course.setCredits(Integer.parseInt(body.get("credits").toString().trim()));
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        if (body.containsKey("syllabus") || body.containsKey("syllabusUnits")) {
+            Object rawSyllabus = body.containsKey("syllabus") ? body.get("syllabus") : body.get("syllabusUnits");
+            course.setSyllabusJson(serializeSyllabus(rawSyllabus));
+        }
         course.setUpdatedAt(LocalDateTime.now());
 
-        if (body.get("instructorId") != null) {
+        if (body.containsKey("instructorId") && body.get("instructorId") != null && !body.get("instructorId").toString().isBlank()) {
             try {
-                userRepository.findById(UUID.fromString(body.get("instructorId").toString())).ifPresent(course::setInstructor);
-            } catch (Exception ignored) {}
+                UUID insUuid = UUID.fromString(body.get("instructorId").toString().trim());
+                UserEntity ins = userRepository.findById(insUuid)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Instructor not found."));
+                if (!actor.getInstituteCode().equalsIgnoreCase(ins.getInstituteCode())) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Instructor does not belong to your institute.");
+                }
+                course.setInstructor(ins);
+            } catch (IllegalArgumentException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid instructorId.");
+            }
         }
 
         return formatCourse(courseRepository.save(course));
     }
 
     @Transactional
-    public void deleteCourse(UUID id) {
+    public void deleteCourse(UserEntity actor, UUID id) {
         CourseEntity course = courseRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found."));
+        requireSameInstitute(actor, course.getInstituteCode(), "Course not found.");
+        if (!"admin".equalsIgnoreCase(actor.getRole())
+                && (course.getInstructor() == null || !course.getInstructor().getId().equals(actor.getId()))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only delete courses assigned to you.");
+        }
         courseRepository.delete(course);
     }
 
     // ================= Batches =================
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> getBatchesForCourse(UUID courseId) {
+    public List<Map<String, Object>> getBatchesForCourse(UserEntity actor, UUID courseId) {
+        CourseEntity course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found."));
+        requireSameInstitute(actor, course.getInstituteCode(), "Course not found.");
         return batchRepository.findByCourseIdOrderByCreatedAtDesc(courseId).stream()
                 .map(this::formatBatch).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getAllBatches(String instituteCode) {
-        List<BatchEntity> list;
-        if (instituteCode != null && !instituteCode.isBlank()) {
-            list = batchRepository.findByInstituteCodeIgnoreCaseOrderByCreatedAtDesc(instituteCode);
-        } else {
-            list = batchRepository.findAll();
+        if (instituteCode == null || instituteCode.isBlank()) {
+            return List.of();
         }
-        return list.stream().map(this::formatBatch).collect(Collectors.toList());
+        return batchRepository.findByInstituteCodeIgnoreCaseOrderByCreatedAtDesc(instituteCode)
+                .stream().map(this::formatBatch).collect(Collectors.toList());
     }
 
     @Transactional
@@ -146,25 +218,22 @@ public class CourseBatchService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Batch name is required.");
         }
 
-        UUID courseId = null;
-        if (body.get("courseId") != null) {
-            try {
-                courseId = UUID.fromString(body.get("courseId").toString());
-            } catch (Exception ignored) {}
-        }
-
-        if (courseId == null) {
+        UUID courseId;
+        try {
+            courseId = UUID.fromString(Objects.toString(body.get("courseId"), "").trim());
+        } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Course ID is required for a batch.");
         }
 
         CourseEntity course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found."));
+        requireSameInstitute(actor, course.getInstituteCode(), "Course not found.");
 
         BatchEntity batch = new BatchEntity();
         batch.setBatchName(batchName.trim());
         batch.setCourse(course);
-        batch.setStartDate((String) body.get("startDate"));
-        batch.setEndDate((String) body.get("endDate"));
+        batch.setStartDate(trimOrNull(body.get("startDate")));
+        batch.setEndDate(trimOrNull(body.get("endDate")));
         batch.setInstituteCode(actor.getInstituteCode());
 
         return formatBatch(batchRepository.save(batch));
@@ -172,16 +241,25 @@ public class CourseBatchService {
 
     // ================= Enrollments =================
     @Transactional
-    public Map<String, Object> enrollStudent(Map<String, Object> body) {
+    public Map<String, Object> enrollStudent(UserEntity actor, Map<String, Object> body) {
         UUID studentId = UUID.fromString(body.get("studentId").toString());
         UUID courseId = UUID.fromString(body.get("courseId").toString());
-        UUID batchId = body.get("batchId") != null ? UUID.fromString(body.get("batchId").toString()) : null;
+        UUID batchId = body.get("batchId") != null && !body.get("batchId").toString().isBlank()
+                ? UUID.fromString(body.get("batchId").toString()) : null;
 
         UserEntity student = userRepository.findById(studentId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Student not found."));
         CourseEntity course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found."));
-        BatchEntity batch = batchId != null ? batchRepository.findById(batchId).orElse(null) : null;
+        requireSameInstitute(actor, student.getInstituteCode(), "Student not found.");
+        requireSameInstitute(actor, course.getInstituteCode(), "Course not found.");
+
+        BatchEntity batch = null;
+        if (batchId != null) {
+            batch = batchRepository.findById(batchId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Batch not found."));
+            requireSameInstitute(actor, batch.getInstituteCode(), "Batch not found.");
+        }
 
         Optional<EnrollmentEntity> existing = enrollmentRepository.findByStudentIdAndCourseIdAndBatchId(studentId, courseId, batchId);
         if (existing.isPresent()) {
@@ -191,7 +269,6 @@ public class CourseBatchService {
         EnrollmentEntity enrollment = new EnrollmentEntity(student, course, batch);
         EnrollmentEntity saved = enrollmentRepository.save(enrollment);
 
-        // Update student profile batch if not set
         if (batch != null) {
             StudentProfileEntity profile = studentProfileRepository.findByUserId(studentId).orElseGet(() -> {
                 StudentProfileEntity p = new StudentProfileEntity();
@@ -207,19 +284,33 @@ public class CourseBatchService {
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> getStudentEnrollments(UUID studentId) {
+    public List<Map<String, Object>> getStudentEnrollments(UserEntity actor, UUID studentId) {
+        if ("student".equalsIgnoreCase(actor.getRole()) && !actor.getId().equals(studentId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only view your own enrollments.");
+        }
+        UserEntity student = userRepository.findById(studentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Student not found."));
+        if (!actor.getId().equals(studentId)) {
+            requireSameInstitute(actor, student.getInstituteCode(), "Student not found.");
+        }
         return enrollmentRepository.findByStudentId(studentId).stream()
                 .map(this::formatEnrollment).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> getEnrolledStudentsForCourse(UUID courseId) {
+    public List<Map<String, Object>> getEnrolledStudentsForCourse(UserEntity actor, UUID courseId) {
+        CourseEntity course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found."));
+        requireSameInstitute(actor, course.getInstituteCode(), "Course not found.");
         return enrollmentRepository.findByCourseId(courseId).stream()
                 .map(this::formatEnrollment).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> getEnrolledStudentsForBatch(UUID batchId) {
+    public List<Map<String, Object>> getEnrolledStudentsForBatch(UserEntity actor, UUID batchId) {
+        BatchEntity batch = batchRepository.findById(batchId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Batch not found."));
+        requireSameInstitute(actor, batch.getInstituteCode(), "Batch not found.");
         return enrollmentRepository.findByBatchId(batchId).stream()
                 .map(this::formatEnrollment).collect(Collectors.toList());
     }
@@ -229,16 +320,27 @@ public class CourseBatchService {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("id", c.getId().toString());
         map.put("courseName", c.getCourseName());
+        map.put("name", c.getCourseName());
         map.put("courseCode", c.getCourseCode());
+        map.put("code", c.getCourseCode());
         map.put("description", c.getDescription());
+        map.put("department", c.getDepartment());
+        map.put("semester", c.getSemester());
+        map.put("credits", c.getCredits());
         map.put("thumbnailUrl", c.getThumbnailUrl());
         map.put("instructorId", c.getInstructor() != null ? c.getInstructor().getId().toString() : null);
         map.put("instructorName", c.getInstructor() != null ? c.getInstructor().getName() : "Unassigned");
+        map.put("instructor", c.getInstructor() != null ? c.getInstructor().getName() : "Unassigned");
+        List<Map<String, Object>> syllabus = parseSyllabus(c.getSyllabusJson());
+        map.put("syllabus", syllabus);
+        long completedUnits = syllabus.stream().filter(u -> Boolean.TRUE.equals(u.get("completed"))).count();
+        map.put("progress", syllabus.isEmpty() ? 0.0 : (double) completedUnits / syllabus.size());
         map.put("createdAt", c.getCreatedAt() != null ? c.getCreatedAt().toString() : null);
         long batchCount = batchRepository.findByCourseIdOrderByCreatedAtDesc(c.getId()).size();
         long enrollmentCount = enrollmentRepository.countByCourseId(c.getId());
         map.put("batchCount", batchCount);
         map.put("enrollmentCount", enrollmentCount);
+        map.put("studentsEnrolled", enrollmentCount);
         return map;
     }
 
@@ -264,10 +366,36 @@ public class CourseBatchService {
         map.put("studentEmail", e.getStudent().getEmail());
         map.put("courseId", e.getCourse().getId().toString());
         map.put("courseName", e.getCourse().getCourseName());
+        map.put("courseCode", e.getCourse().getCourseCode());
         map.put("batchId", e.getBatch() != null ? e.getBatch().getId().toString() : null);
-        map.put("batchName", e.getBatch() != null ? e.getBatch().getBatchName() : "General");
+        map.put("batchName", e.getBatch() != null ? e.getBatch().getBatchName() : null);
         map.put("enrollmentDate", e.getEnrollmentDate() != null ? e.getEnrollmentDate().toString() : null);
         map.put("status", e.getStatus());
         return map;
+    }
+
+    private String serializeSyllabus(Object value) {
+        if (value == null) return null;
+        if (value instanceof String s) return s.isBlank() ? null : s;
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid syllabus format.");
+        }
+    }
+
+    private List<Map<String, Object>> parseSyllabus(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<Map<String, Object>>>() {});
+        } catch (Exception ex) {
+            return List.of();
+        }
+    }
+
+    private String trimOrNull(Object value) {
+        if (value == null) return null;
+        String s = value.toString().trim();
+        return s.isEmpty() ? null : s;
     }
 }

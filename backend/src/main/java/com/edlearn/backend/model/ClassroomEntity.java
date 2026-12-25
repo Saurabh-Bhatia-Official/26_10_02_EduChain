@@ -51,6 +51,14 @@ public class ClassroomEntity {
     @Column(name = "institute_code")
     private String instituteCode;
 
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "course_id")
+    private CourseEntity course;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "batch_id")
+    private BatchEntity batch;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -100,6 +108,12 @@ public class ClassroomEntity {
 
     public String getInstituteCode() { return instituteCode; }
     public void setInstituteCode(String instituteCode) { this.instituteCode = instituteCode; }
+
+    public CourseEntity getCourse() { return course; }
+    public void setCourse(CourseEntity course) { this.course = course; }
+
+    public BatchEntity getBatch() { return batch; }
+    public void setBatch(BatchEntity batch) { this.batch = batch; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

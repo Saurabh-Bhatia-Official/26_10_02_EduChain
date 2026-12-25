@@ -20,6 +20,15 @@ public interface ClassroomRepository extends JpaRepository<ClassroomEntity, UUID
     @Query("SELECT c FROM ClassroomEntity c WHERE c.isPublic = true AND c.isArchived = false ORDER BY c.createdAt DESC")
     List<ClassroomEntity> findPublicClassrooms();
 
+    @Query("SELECT c FROM ClassroomEntity c WHERE c.isPublic = true AND c.isArchived = false AND LOWER(c.instituteCode) = LOWER(:instituteCode) ORDER BY c.createdAt DESC")
+    List<ClassroomEntity> findPublicClassroomsByInstitute(@Param("instituteCode") String instituteCode);
+
+    @Query("SELECT c FROM ClassroomEntity c WHERE c.isPublic = true AND c.isArchived = false AND LOWER(c.instituteCode) = LOWER(:instituteCode) AND " +
+           "(LOWER(c.name) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           " LOWER(c.subject) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
+           " LOWER(c.description) LIKE LOWER(CONCAT('%', :query, '%'))) ORDER BY c.createdAt DESC")
+    List<ClassroomEntity> searchPublicClassroomsByInstitute(@Param("instituteCode") String instituteCode, @Param("query") String query);
+
     @Query("SELECT c FROM ClassroomEntity c WHERE c.isPublic = true AND c.isArchived = false AND " +
            "(LOWER(c.name) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
            " LOWER(c.subject) LIKE LOWER(CONCAT('%', :query, '%')) OR " +

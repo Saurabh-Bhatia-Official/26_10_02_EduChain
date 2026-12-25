@@ -129,13 +129,24 @@ public class LiveClassService {
         LiveClassEntity liveClass = liveClassRepository.findById(liveClassId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Live class session not found."));
 
-        // Verify user is member of classroom or admin
+        requireSameInstitute(user, liveClass.getClassroom());
+        // Verify user is member of classroom or admin of the same institute
         boolean isMember = memberRepository.existsByClassroomIdAndUserIdAndStatus(liveClass.getClassroom().getId(), user.getId(), "ACTIVE");
         boolean isAdmin = "admin".equalsIgnoreCase(user.getRole());
         boolean isHost = liveClass.getHostTeacher().getId().equals(user.getId());
 
         if (!isMember && !isAdmin && !isHost) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You must be enrolled in this classroom to join the live session.");
+        }
+
+        if ("CANCELLED".equalsIgnoreCase(liveClass.getStatus()) || "ENDED".equalsIgnoreCase(liveClass.getStatus()) || "COMPLETED".equalsIgnoreCase(liveClass.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.GONE, "This live class has ended or been cancelled.");
+        }
+        if (liveClass.getEndTime() != null && LocalDateTime.now().isAfter(liveClass.getEndTime().plusMinutes(30))) {
+            throw new ResponseStatusException(HttpStatus.GONE, "This meeting link has expired.");
+        }
+        if (liveClass.getMeetLink() == null || liveClass.getMeetLink().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Meeting link is unavailable for this session.");
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -236,7 +247,19 @@ public class LiveClassService {
         );
     }
 
+    private void requireSameInstitute(UserEntity user, ClassroomEntity classroom) {
+        if (user.getInstituteCode() == null || user.getInstituteCode().isBlank()
+                || classroom.getInstituteCode() == null || classroom.getInstituteCode().isBlank()
+                || !user.getInstituteCode().equalsIgnoreCase(classroom.getInstituteCode())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Live class or classroom not found.");
+        }
+    }
+
     private boolean canManage(UserEntity user, ClassroomEntity classroom) {
+        if (user.getInstituteCode() == null || classroom.getInstituteCode() == null
+                || !user.getInstituteCode().equalsIgnoreCase(classroom.getInstituteCode())) {
+            return false;
+        }
         if ("admin".equalsIgnoreCase(user.getRole())) return true;
         if (classroom.getCreator().getId().equals(user.getId())) return true;
         return memberRepository.findByClassroomIdAndUserId(classroom.getId(), user.getId())
@@ -246,12 +269,14 @@ public class LiveClassService {
     }
 
     private void checkTeacherOrAdmin(UserEntity user, ClassroomEntity classroom) {
+        requireSameInstitute(user, classroom);
         if (!canManage(user, classroom)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only classroom teachers or administrators can manage live classes.");
         }
     }
 
     private void checkCanView(UserEntity user, ClassroomEntity classroom) {
+        requireSameInstitute(user, classroom);
         if ("admin".equalsIgnoreCase(user.getRole()) || classroom.getCreator().getId().equals(user.getId())) return;
         boolean isActiveMember = memberRepository.findByClassroomIdAndUserId(classroom.getId(), user.getId())
                 .map(member -> "ACTIVE".equalsIgnoreCase(member.getStatus()))
@@ -297,8 +322,12 @@ public class LiveClassService {
         map.put("createdAt", lc.getCreatedAt().toString());
 
         LocalDateTime now = LocalDateTime.now();
-        boolean isLiveNow = now.isAfter(lc.getStartTime()) && now.isBefore(lc.getEndTime()) && !"CANCELLED".equals(lc.getStatus());
+        boolean isExpired = lc.getEndTime() != null && now.isAfter(lc.getEndTime().plusMinutes(30));
+        boolean isCancelled = "CANCELLED".equalsIgnoreCase(lc.getStatus());
+        boolean isLiveNow = now.isAfter(lc.getStartTime()) && now.isBefore(lc.getEndTime()) && !isCancelled;
         map.put("isLiveNow", isLiveNow);
+        map.put("isExpired", isExpired);
+        map.put("canJoin", !isExpired && !isCancelled && lc.getMeetLink() != null && !lc.getMeetLink().isBlank());
 
         return map;
     }

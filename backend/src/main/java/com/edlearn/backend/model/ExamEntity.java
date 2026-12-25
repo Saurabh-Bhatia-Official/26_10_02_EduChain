@@ -39,6 +39,23 @@ public class ExamEntity {
     @Column(name = "exam_date", nullable = false)
     private LocalDateTime examDate = LocalDateTime.now();
 
+    @Column(name = "start_time", length = 20)
+    private String startTime;
+
+    @Column(name = "end_time", length = 20)
+    private String endTime;
+
+    private String room;
+
+    @Column(name = "invigilator_name")
+    private String invigilatorName;
+
+    @Column(name = "passing_marks")
+    private Integer passingMarks;
+
+    @Column(name = "exam_type", length = 30)
+    private String examType = "ONLINE"; // ONLINE, OFFLINE
+
     @Column(name = "questions_json", nullable = false, columnDefinition = "TEXT")
     private String questionsJson;
 
@@ -89,6 +106,24 @@ public class ExamEntity {
 
     public LocalDateTime getExamDate() { return examDate; }
     public void setExamDate(LocalDateTime examDate) { this.examDate = examDate; }
+
+    public String getStartTime() { return startTime; }
+    public void setStartTime(String startTime) { this.startTime = startTime; }
+
+    public String getEndTime() { return endTime; }
+    public void setEndTime(String endTime) { this.endTime = endTime; }
+
+    public String getRoom() { return room; }
+    public void setRoom(String room) { this.room = room; }
+
+    public String getInvigilatorName() { return invigilatorName; }
+    public void setInvigilatorName(String invigilatorName) { this.invigilatorName = invigilatorName; }
+
+    public Integer getPassingMarks() { return passingMarks; }
+    public void setPassingMarks(Integer passingMarks) { this.passingMarks = passingMarks; }
+
+    public String getExamType() { return examType; }
+    public void setExamType(String examType) { this.examType = examType; }
 
     public String getQuestionsJson() { return questionsJson; }
     public void setQuestionsJson(String questionsJson) { this.questionsJson = questionsJson; }

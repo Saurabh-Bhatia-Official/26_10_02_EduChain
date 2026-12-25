@@ -31,7 +31,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       for (final width in [360.0, 600.0, 1280.0]) {
         await _pumpStudentPortal(tester, tab: 'dashboard', width: width);
-        expect(find.text("Today's Lectures"), findsOneWidget);
+        expect(find.text('Scheduled Lectures'), findsOneWidget);
         expect(find.text('Quick Access'), findsOneWidget);
         final exception = tester.takeException();
         expect(
@@ -45,15 +45,12 @@ void main() {
   );
 
   testWidgets(
-    'weekly timetable renders all weekdays on narrow and wide layouts',
+    'timetable renders live empty state on narrow and wide layouts without overflow',
     (tester) async {
       addTearDown(tester.view.resetPhysicalSize);
       for (final width in [320.0, 700.0, 1280.0]) {
         await _pumpStudentPortal(tester, tab: 'timetable', width: width);
-        expect(find.text('Weekly timetable'), findsOneWidget);
-        expect(find.text('Monday'), findsOneWidget);
-        expect(find.text('Friday'), findsOneWidget);
-        expect(find.text('Faculty Mentoring'), findsOneWidget);
+        expect(find.text('My Lecture Schedule'), findsOneWidget);
         final exception = tester.takeException();
         expect(
           exception,

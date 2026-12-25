@@ -1078,4 +1078,190 @@ class ApiService {
     final response = await request('/assignments/$assignmentId/submit', method: 'POST', body: data);
     return response as Map<String, dynamic>;
   }
+
+  // Institute & Instructor Dashboard Stats
+  Future<Map<String, dynamic>> getInstituteDashboardStats() async {
+    final response = await request('/dashboard/institute');
+    return response as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getFacultyWorkload() async {
+    final response = await request('/instructors/workload');
+    return response as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getMyInstructorProfile() async {
+    final response = await request('/instructors/me/profile');
+    return response as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateMyInstructorProfile(Map<String, dynamic> data) async {
+    final response = await request('/instructors/me/profile', method: 'PUT', body: data);
+    return response as Map<String, dynamic>;
+  }
+
+  // Academic Planning CRUD
+  Future<List<Map<String, dynamic>>> getAcademicPlans({String? academicYear}) async {
+    final url = academicYear != null && academicYear.isNotEmpty
+        ? '/academic-plans?academicYear=${Uri.encodeComponent(academicYear)}'
+        : '/academic-plans';
+    final response = await request(url);
+    if (response is List) return response.cast<Map<String, dynamic>>();
+    return [];
+  }
+
+  Future<Map<String, dynamic>> createAcademicPlan(Map<String, dynamic> data) async {
+    final response = await request('/academic-plans', method: 'POST', body: data);
+    return response as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateAcademicPlan(String id, Map<String, dynamic> data) async {
+    final response = await request('/academic-plans/$id', method: 'PUT', body: data);
+    return response as Map<String, dynamic>;
+  }
+
+  Future<void> deleteAcademicPlan(String id) async {
+    await request('/academic-plans/$id', method: 'DELETE');
+  }
+
+  // Subjects CRUD
+  Future<List<Map<String, dynamic>>> getSubjects() async {
+    final response = await request('/subjects');
+    if (response is List) return response.cast<Map<String, dynamic>>();
+    return [];
+  }
+
+  Future<Map<String, dynamic>> createSubject(Map<String, dynamic> data) async {
+    final response = await request('/subjects', method: 'POST', body: data);
+    return response as Map<String, dynamic>;
+  }
+
+  Future<void> deleteSubject(String id) async {
+    await request('/subjects/$id', method: 'DELETE');
+  }
+
+  // Courses update/delete
+  Future<Map<String, dynamic>> updateCourse(String id, Map<String, dynamic> data) async {
+    final response = await request('/courses/$id', method: 'PUT', body: data);
+    return response as Map<String, dynamic>;
+  }
+
+  Future<void> deleteCourse(String id) async {
+    await request('/courses/$id', method: 'DELETE');
+  }
+
+  // Study Materials
+  Future<List<Map<String, dynamic>>> getStudyMaterials({String? courseId}) async {
+    final url = courseId != null && courseId.isNotEmpty
+        ? '/materials?courseId=${Uri.encodeComponent(courseId)}'
+        : '/materials';
+    final response = await request(url);
+    if (response is List) return response.cast<Map<String, dynamic>>();
+    return [];
+  }
+
+  Future<Map<String, dynamic>> createStudyMaterialLink(Map<String, dynamic> data) async {
+    final response = await request('/materials', method: 'POST', body: data);
+    return response as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> uploadStudyMaterial({
+    required Uint8List bytes,
+    required String fileName,
+    required String title,
+    String? description,
+    String? courseId,
+    String? batchId,
+    String? classroomId,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/materials/upload');
+    final multipart = http.MultipartRequest('POST', uri);
+    final token = await StorageService.getToken();
+    if (token != null && token.isNotEmpty) {
+      multipart.headers['Authorization'] = 'Bearer $token';
+    }
+    multipart.fields['title'] = title;
+    if (description != null && description.isNotEmpty) multipart.fields['description'] = description;
+    if (courseId != null && courseId.isNotEmpty) multipart.fields['courseId'] = courseId;
+    if (batchId != null && batchId.isNotEmpty) multipart.fields['batchId'] = batchId;
+    if (classroomId != null && classroomId.isNotEmpty) multipart.fields['classroomId'] = classroomId;
+    multipart.files.add(http.MultipartFile.fromBytes('file', bytes, filename: fileName));
+    final streamed = await _client.send(multipart).timeout(const Duration(minutes: 2));
+    final response = await http.Response.fromStream(streamed);
+    final data = response.body.isEmpty ? null : jsonDecode(response.body);
+    if (response.statusCode >= 200 && response.statusCode < 300 && data is Map<String, dynamic>) {
+      return data;
+    }
+    final msg = data is Map<String, dynamic> ? data['message']?.toString() : null;
+    throw Exception(msg ?? 'Material upload failed (${response.statusCode}).');
+  }
+
+  Future<void> deleteStudyMaterial(String id) async {
+    await request('/materials/$id', method: 'DELETE');
+  }
+
+  // Attendance
+  Future<Map<String, dynamic>> getMyAttendance() async {
+    final response = await request('/attendance/my');
+    return response as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> markAttendance(Map<String, dynamic> data) async {
+    final response = await request('/attendance/mark', method: 'POST', body: data);
+    return response as Map<String, dynamic>;
+  }
+
+  // Analytics & CSV Export
+  Future<Map<String, dynamic>> getAnalyticsSummary() async {
+    final response = await request('/analytics/summary');
+    return response as Map<String, dynamic>;
+  }
+
+  Future<String> downloadAnalyticsCsv() async {
+    final uri = Uri.parse('$_baseUrl/analytics/export/csv');
+    final reqHeaders = await _getHeaders({'Accept': 'text/csv'});
+    final response = await _client.get(uri, headers: reqHeaders).timeout(ApiConfig.timeoutDuration);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.body;
+    }
+    throw Exception('Failed to export CSV (${response.statusCode}).');
+  }
+
+  // Exam update & published student results
+  Future<Map<String, dynamic>> updateExam(String id, Map<String, dynamic> data) async {
+    final response = await request('/portal/exams/$id', method: 'PUT', body: data);
+    return response as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> getMyExamResults() async {
+    final response = await request('/portal/exams/my-results');
+    if (response is List) return response.cast<Map<String, dynamic>>();
+    return [];
+  }
+
+  // DB Health check
+  Future<Map<String, dynamic>> getDatabaseHealth() async {
+    final response = await request('/db/health');
+    return response as Map<String, dynamic>;
+  }
+
+  // Classes with filters
+  Future<List<Map<String, dynamic>>> getFilteredClasses({
+    String? instructorId,
+    String? subject,
+    String? batchId,
+    String? courseId,
+    String? semester,
+  }) async {
+    final params = <String, String>{};
+    if (instructorId != null && instructorId.isNotEmpty) params['instructorId'] = instructorId;
+    if (subject != null && subject.isNotEmpty) params['subject'] = subject;
+    if (batchId != null && batchId.isNotEmpty) params['batchId'] = batchId;
+    if (courseId != null && courseId.isNotEmpty) params['courseId'] = courseId;
+    if (semester != null && semester.isNotEmpty) params['semester'] = semester;
+    final uri = Uri(path: '/classes', queryParameters: params.isEmpty ? null : params).toString();
+    final response = await request(uri);
+    if (response is List) return response.cast<Map<String, dynamic>>();
+    return [];
+  }
 }
